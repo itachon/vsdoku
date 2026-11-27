@@ -34,21 +34,31 @@ namespace VSDoku
         public override Font Digits => digits ? digits : digits = Resources.Load<Font>(Root + "Fonts/Creepster-Regular");
         public override string[] BackgroundTiles => tiles;
         public override Sprite Tile(string id) => Resources.Load<Sprite>(Root + "Tiles/" + id);
-        /// <summary>True si el castigo tiene animación propia de Halloween (el resto usa aún los rayos).</summary>
-        public bool Handles(PunishmentKind k) =>
-            k == PunishmentKind.RemoveGivens || k == PunishmentKind.RemoveNumbers ||
-            k == PunishmentKind.BlindRemove || k == PunishmentKind.LockInput;
+        // Única tabla de animaciones: Handles y Play la consultan, así no pueden desalinearse.
+        static readonly System.Collections.Generic.Dictionary<PunishmentKind, System.Func<HalloweenTheme, PunishmentFx, IEnumerator>> anims =
+            new System.Collections.Generic.Dictionary<PunishmentKind, System.Func<HalloweenTheme, PunishmentFx, IEnumerator>>
+            {
+                { PunishmentKind.AddTime, (h, fx) => HalloweenFx.Hourglass(fx) },
+                { PunishmentKind.RemoveGivens, (h, fx) => HalloweenFx.Reaper(fx, h.Digits, h.Palette.Ink) },
+                { PunishmentKind.RemoveNumbers, (h, fx) => HalloweenFx.Reaper(fx, h.Digits, h.Palette.User) },
+                { PunishmentKind.BlindRemove, (h, fx) => HalloweenFx.Bats(fx) },
+                { PunishmentKind.LockInput, (h, fx) => HalloweenFx.Chains(fx) },
+                { PunishmentKind.ClearNotes, (h, fx) => HalloweenFx.Ghost(fx) },
+                { PunishmentKind.Letters, (h, fx) => HalloweenFx.Witch(fx) },
+                { PunishmentKind.NewPuzzle, (h, fx) => HalloweenFx.Whirl(fx) },
+                { PunishmentKind.ResetBoard, (h, fx) => HalloweenFx.Storm(fx, h.Digits, h.Palette.User) },
+            };
+
+        /// <summary>True si el castigo tiene animación propia de Halloween.</summary>
+        public bool Handles(PunishmentKind k) => anims.ContainsKey(k);
 
         public override IEnumerator Play(PunishmentFx fx)
         {
-            switch (fx.Kind)
-            {
-                case PunishmentKind.RemoveGivens: return HalloweenFx.Reaper(fx, Digits, Palette.Ink);
-                case PunishmentKind.RemoveNumbers: return HalloweenFx.Reaper(fx, Digits, Palette.User);
-                case PunishmentKind.BlindRemove: return HalloweenFx.Bats(fx);
-                case PunishmentKind.LockInput: return HalloweenFx.Chains(fx);
-                default: return LightningFx.Play(fx); // provisional hasta tener animación propia
-            }
+            // Castigo que acabó solo sumando tiempo (nada que borrar): el aviso dice «+N segundos», va el reloj de arena.
+            if (fx.AddedSeconds > 0f && fx.Cells.Count == 0) return HalloweenFx.Hourglass(fx);
+            return anims.TryGetValue(fx.Kind, out var a) ? a(this, fx) : LightningFx.Play(fx);
         }
+
+        public override void OnLettersEnd(PunishmentFx fx) => fx.Host.StartCoroutine(HalloweenFx.Unspell(fx));
     }
 }

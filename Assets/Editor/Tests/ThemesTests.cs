@@ -64,10 +64,10 @@ public class ThemesTests
         foreach (char c in "0123456789ABCDEFGHI") Assert.IsTrue(f.HasCharacter(c), "falta " + c);
     }
 
-    [Test] public void HalloweenHandlesRemoveBlindLock()
+    [Test] public void HalloweenHandlesEveryKind()
     {
         var h = new HalloweenTheme();
-        foreach (var k in new[] { PunishmentKind.RemoveGivens, PunishmentKind.RemoveNumbers, PunishmentKind.BlindRemove, PunishmentKind.LockInput })
+        foreach (PunishmentKind k in System.Enum.GetValues(typeof(PunishmentKind)))
             Assert.IsTrue(h.Handles(k), k.ToString());
     }
 }

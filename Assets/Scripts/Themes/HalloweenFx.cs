@@ -5,13 +5,17 @@ using UnityEngine.UI;
 
 namespace VSDoku
 {
-    /// <summary>Animaciones de castigo de Halloween (Parca, murciélagos, cadenas) y sus sonidos sintetizados.</summary>
+    /// <summary>Animaciones de castigo de Halloween y sus sonidos sintetizados.</summary>
     public static class HalloweenFx
     {
         const string Fx = "Themes/halloween/Fx/";
         static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
-        static AudioClip swish, flutter, clac, rattle;
-        static AudioClip Swish => swish ? swish : swish = MakeSwish();
+        static AudioClip swish, flutter, clac, rattle, whoosh, shimmer, shuffle, tickTock;
+        static AudioClip Swish => swish ? swish : swish = Sweep("swish", 0.45f, 0.45f, 0.04f, 0.12f, 12f, 3.2f, 11);
+        static AudioClip Whoosh => whoosh ? whoosh : whoosh = Sweep("whoosh", 0.8f, 0.14f, 0.02f, 0.3f, 6f, 5f, 13);
+        static AudioClip Shimmer => shimmer ? shimmer : shimmer = MakeShimmer();
+        static AudioClip Shuffle => shuffle ? shuffle : shuffle = MakeShuffle();
+        static AudioClip TickTock => tickTock ? tickTock : tickTock = MakeTickTock();
         static AudioClip Flutter => flutter ? flutter : flutter = MakeFlutter();
         static AudioClip Clac => clac ? clac : clac = MakeClac();
         static AudioClip Rattle => rattle ? rattle : rattle = MakeRattle();
@@ -70,7 +74,7 @@ namespace VSDoku
             const float T = 1.3f;
             bool swung = false;
             var away = new Vector2(W * 0.9f, 0f);
-            for (float t = 0f; t < T; t += Time.unscaledDeltaTime)
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
             {
                 // entrada 0–0,2 · salida 1,05–1,3
                 float inK = Ease(Seg(t, 0f, 0.2f)), outK = Seg(t, 1.05f, 1.3f) * Seg(t, 1.05f, 1.3f);
@@ -285,9 +289,370 @@ namespace VSDoku
         }
 
         // ------------------------------------------------------------------
+        //  Fantasma (notas borradas): cruza el tablero dejando una estela de humo. 1,3 s.
+        // ------------------------------------------------------------------
+        public static IEnumerator Ghost(PunishmentFx fx)
+        {
+            var root = Root("Ghost", fx);
+            Board(fx, out var bc, out float step, out _);
+            var layer = fx.FxLayer.rect;
+            float H = step * 2.4f, W = H * 220f / 256f;
+            var smoke = SudokuGame.NewRect("Smoke", root);
+            SudokuGame.Stretch(smoke);
+            var ghost = Img(root, "ghost", new Vector2(W, H));
+            var from = new Vector2(layer.xMin - W, bc.y + step);
+            var to = new Vector2(layer.xMax + W, bc.y - step);
+            var smokeCol = ThemePalette.C("#B8A9CF");
+            var puffs = new List<(Image img, float born, Vector2 at)>();
+            fx.Play(Whoosh);
+
+            const float T = 1.3f, cross = 1.0f;
+            float next = 0f;
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                var p = Vector2.Lerp(from, to, Ease(Seg(t, 0f, cross)));
+                p.y += Mathf.Sin(t * 9f) * step * 0.25f;
+                ghost.rectTransform.anchoredPosition = p;
+                ghost.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * 9f + 1f) * 8f);
+                for (; t < cross && t >= next; next += 0.035f)
+                {
+                    float size = step * Random.Range(0.5f, 0.8f);
+                    var img = SudokuGame.NewImage("Puff", smoke, Color.clear);
+                    img.raycastTarget = false;
+                    UiKit.Round(img, size * 0.5f);
+                    var at = p + new Vector2(-W * 0.3f, -H * 0.2f) + Random.insideUnitCircle * step * 0.2f;
+                    SudokuGame.Set(img.rectTransform, Mid, Mid, at, Vector2.one * size);
+                    puffs.Add((img, t, at));
+                }
+                foreach (var pf in puffs)
+                {
+                    float a = Seg(t, pf.born, pf.born + 0.55f);
+                    pf.img.rectTransform.anchoredPosition = pf.at + Vector2.up * step * 0.5f * a;
+                    pf.img.rectTransform.localScale = Vector3.one * (1f + 1.5f * a);
+                    pf.img.color = new Color(smokeCol.r, smokeCol.g, smokeCol.b, 0.55f * (1f - a));
+                }
+                yield return null;
+            }
+            Object.Destroy(root.gameObject);
+        }
+
+        // ------------------------------------------------------------------
+        //  Calavera hechicera (letras): chispas moradas desde la varita convierten tus números en letras.
+        //  Las casillas convertidas son las que ya muestran A–I; encima se pone su número, que la chispa borra.
+        // ------------------------------------------------------------------
+        public static IEnumerator Witch(PunishmentFx fx)
+        {
+            var root = Root("Witch", fx);
+            Board(fx, out var bc, out float step, out float half);
+            float ratio = fx.Board.lossyScale.x / fx.FxLayer.lossyScale.x;
+            var covers = SudokuGame.NewRect("Covers", root);
+            SudokuGame.Stretch(covers);
+
+            // Bajo el tablero, a la izquierda (debajo del aviso): no tapa el tablero ni la cabecera.
+            float H = step * 2.6f, W = H * 224f / 256f;
+            var witch = Img(root, "witch", new Vector2(W, H));
+            var rest = new Vector2(bc.x - half + W * 0.55f, bc.y - half - 130f - H * 0.5f);
+            var wg = witch.gameObject.AddComponent<CanvasGroup>();
+            var tip = rest + new Vector2(W * 0.38f, -H * 0.16f); // estrella de la varita
+
+            var targets = new List<(Vector2 pos, GameObject cover)>();
+            for (int i = 0; i < 81; i++)
+            {
+                var cell = fx.Board.Find("Cell" + i) as RectTransform;
+                var txt = cell != null && cell.childCount > 0 ? cell.GetChild(0).GetComponent<Text>() : null;
+                if (txt == null || txt.text.Length != 1 || txt.text[0] < 'A' || txt.text[0] > 'I') continue;
+                var cover = SudokuGame.NewImage("Spell", covers, cell.GetComponent<Image>().color);
+                cover.raycastTarget = false;
+                SudokuGame.Set(cover.rectTransform, Mid, Mid, fx.CellPos(i), cell.rect.size);
+                cover.rectTransform.localScale = Vector3.one * ratio;
+                var d = Txt(cover.transform, (txt.text[0] - 'A' + 1).ToString(), txt.font, txt.fontSize, txt.color);
+                SudokuGame.Stretch(d.rectTransform);
+                targets.Add((fx.CellPos(i), cover.gameObject));
+            }
+            targets.Sort((a, b) => (a.pos - tip).sqrMagnitude.CompareTo((b.pos - tip).sqrMagnitude));
+
+            var violet = ThemePalette.C("#A78BFA");
+            int n = targets.Count;
+            float stagger = n > 1 ? Mathf.Min(0.05f, 0.45f / (n - 1)) : 0f;
+            const float start = 0.3f, flight = 0.3f, pop = 0.3f;
+            float T = start + Mathf.Max(0, n - 1) * stagger + flight + pop + 0.2f;
+            var sparks = new Image[n];
+            var bursts = new Image[n];
+            var wandFlash = Img(root, "spark", Vector2.one * step);
+            wandFlash.rectTransform.anchoredPosition = tip;
+            wandFlash.color = Color.clear;
+            bool cast = false;
+
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                float inK = Ease(Seg(t, 0f, 0.25f)), outK = Seg(t, T - 0.25f, T);
+                wg.alpha = inK * (1f - outK);
+                witch.rectTransform.anchoredPosition = rest + Vector2.up * Mathf.Sin(t * 4f) * 8f;
+                witch.rectTransform.localScale = Vector3.one * (0.6f + 0.4f * inK);
+                if (!cast && t >= 0.25f) { cast = true; fx.Play(Shimmer); }
+                float wf = Seg(t, 0.22f, 0.5f);
+                wandFlash.rectTransform.localScale = Vector3.one * (0.3f + 1.5f * wf);
+                wandFlash.color = new Color(violet.r, violet.g, violet.b, wf > 0f ? 1f - wf : 0f);
+
+                for (int j = 0; j < n; j++)
+                {
+                    float at = start + j * stagger;
+                    if (t < at) break;
+                    float f = Seg(t, at, at + flight);
+                    if (sparks[j] == null && bursts[j] == null && f < 1f)
+                    {
+                        sparks[j] = Img(root, "spark", Vector2.one * step * 0.45f);
+                        sparks[j].color = violet;
+                    }
+                    if (sparks[j] != null)
+                    {
+                        sparks[j].rectTransform.anchoredPosition = Vector2.Lerp(tip, targets[j].pos, Ease(f)) + Vector2.up * Mathf.Sin(f * Mathf.PI) * step;
+                        sparks[j].rectTransform.localRotation = Quaternion.Euler(0, 0, t * 360f);
+                    }
+                    if (f >= 1f && bursts[j] == null)
+                    {
+                        // Llega: el número se vuelve letra con un destello.
+                        if (sparks[j] != null) { Object.Destroy(sparks[j].gameObject); sparks[j] = null; }
+                        Object.Destroy(targets[j].cover);
+                        bursts[j] = Img(root, "spark", Vector2.one * step);
+                        bursts[j].rectTransform.anchoredPosition = targets[j].pos;
+                    }
+                    if (bursts[j] != null)
+                    {
+                        float b = Seg(t, at + flight, at + flight + pop);
+                        bursts[j].rectTransform.localScale = Vector3.one * (0.6f + 1.2f * b);
+                        bursts[j].color = new Color(violet.r, violet.g, violet.b, 1f - b);
+                    }
+                }
+                yield return null;
+            }
+            Object.Destroy(root.gameObject);
+        }
+
+        /// <summary>Fin del castigo «letras»: destello morado que devuelve los números (no bloquea).</summary>
+        public static IEnumerator Unspell(PunishmentFx fx)
+        {
+            var root = Root("Unspell", fx);
+            Board(fx, out _, out float step, out _);
+            var violet = ThemePalette.C("#A78BFA");
+            int n = fx.Cells.Count;
+            float stagger = n > 1 ? Mathf.Min(0.03f, 0.4f / (n - 1)) : 0f;
+            const float pop = 0.35f;
+            var bursts = new List<Image>();
+            foreach (int i in fx.Cells)
+            {
+                var b = Img(root, "spark", Vector2.one * step);
+                b.rectTransform.anchoredPosition = fx.CellPos(i);
+                b.color = Color.clear;
+                bursts.Add(b);
+            }
+            fx.Play(Shimmer);
+            float T = Mathf.Max(0, n - 1) * stagger + pop;
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                for (int j = 0; j < n; j++)
+                {
+                    float b = Seg(t, j * stagger, j * stagger + pop);
+                    bursts[j].rectTransform.localScale = Vector3.one * (0.4f + 1.4f * b);
+                    bursts[j].rectTransform.localRotation = Quaternion.Euler(0, 0, 90f * b);
+                    bursts[j].color = new Color(violet.r, violet.g, violet.b, b > 0f ? 1f - b : 0f);
+                }
+                yield return null;
+            }
+            Object.Destroy(root.gameObject);
+        }
+
+        // ------------------------------------------------------------------
+        //  Remolino (sudoku nuevo): las casillas reales giran como cartas (escala X 1→0→1) en espiral desde el centro.
+        //  Son objetos vivos del tablero: en cualquier salida vuelven a escala 1.
+        // ------------------------------------------------------------------
+        public static IEnumerator Whirl(PunishmentFx fx)
+        {
+            var order = new List<int>();
+            for (int i = 0; i < 81; i++) order.Add(i);
+            order.Sort((a, b) => SpiralKey(a).CompareTo(SpiralKey(b)));
+            const float window = 0.75f, flip = 0.36f;
+            var cells = new List<(RectTransform rt, float at, Vector3 pos, float shift)>();
+            for (int j = 0; j < order.Count; j++)
+            {
+                var rt = fx.Board.Find("Cell" + order[j]) as RectTransform;
+                // Gira sobre su centro aunque el pivote de la casilla esté en la esquina.
+                if (rt != null) cells.Add((rt, j * window / (order.Count - 1), rt.localPosition, (0.5f - rt.pivot.x) * rt.rect.width));
+            }
+            fx.Play(Shuffle);
+            for (float t = 0f; t < window + flip && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                foreach (var c in cells)
+                {
+                    float sx = Mathf.Abs(Mathf.Cos(Seg(t, c.at, c.at + flip) * Mathf.PI));
+                    c.rt.localScale = new Vector3(sx, 1f, 1f);
+                    c.rt.localPosition = c.pos + Vector3.right * c.shift * (1f - sx);
+                }
+                yield return null;
+            }
+            foreach (var c in cells) { c.rt.localScale = Vector3.one; c.rt.localPosition = c.pos; }
+        }
+
+        // Anillo (distancia al centro) y, dentro del anillo, ángulo: recorrido en espiral.
+        static float SpiralKey(int i)
+        {
+            int r = i / 9 - 4, c = i % 9 - 4;
+            float ang = Mathf.Atan2(-r, c);
+            if (ang < 0f) ang += Mathf.PI * 2f;
+            return Mathf.Max(Mathf.Abs(r), Mathf.Abs(c)) * 10f + ang;
+        }
+
+        // ------------------------------------------------------------------
+        //  Tormenta (tablero reiniciado): un rayo por cada número perdido, que estalla en chispas; trueno.
+        //  Escalonado para caber en ~1,25 s aunque se pierdan muchos números.
+        // ------------------------------------------------------------------
+        public static IEnumerator Storm(PunishmentFx fx, Font digits, Color ink)
+        {
+            var root = Root("Storm", fx);
+            Board(fx, out _, out float step, out _);
+            fx.Play(LightningFx.Thunder);
+            var flash = SudokuGame.NewImage("Flash", root, Color.clear);
+            SudokuGame.Stretch(flash.rectTransform);
+            flash.raycastTarget = false;
+            var basePos = fx.Board.anchoredPosition;
+
+            var hits = new List<(Vector2 pos, int value)>();
+            if (!fx.Blind) for (int k = 0; k < fx.Cells.Count; k++) hits.Add((fx.CellPos(fx.Cells[k]), fx.PrevValues[k]));
+            while (hits.Count < 3) hits.Add((fx.CellPos(Random.Range(0, 81)), 0));
+            for (int k = hits.Count - 1; k > 0; k--) { int j = Random.Range(0, k + 1); var tmp = hits[k]; hits[k] = hits[j]; hits[j] = tmp; }
+
+            int n = hits.Count;
+            float stagger = Mathf.Min(0.07f, 0.6f / n);
+            const float life = 0.25f, burst = 0.4f;
+            float T = (n - 1) * stagger + life + burst;
+            var bolts = new GameObject[n];
+            var nums = new Text[n];
+            var sparks = new List<(Image img, int hit, Vector2 dir)>();
+            int started = 0;
+
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                for (; started < n && t >= started * stagger; started++)
+                {
+                    var h = hits[started];
+                    bolts[started] = LightningFx.MakeBolt(root, h.pos);
+                    if (h.value > 0)
+                    {
+                        nums[started] = Txt(root, h.value.ToString(), digits, 64, ink);
+                        SudokuGame.Set(nums[started].rectTransform, Mid, Mid, h.pos, Vector2.one * step);
+                    }
+                    for (int s = 0; s < 5; s++)
+                    {
+                        float a = (s + Random.value * 0.6f) * Mathf.PI * 2f / 5f;
+                        var sp = Img(root, "spark", Vector2.one * step * 0.4f);
+                        sp.rectTransform.anchoredPosition = h.pos;
+                        sparks.Add((sp, started, new Vector2(Mathf.Cos(a), Mathf.Sin(a))));
+                    }
+                }
+                for (int j = 0; j < started; j++)
+                {
+                    float age = t - j * stagger;
+                    if (bolts[j] != null)
+                    {
+                        if (age >= life) { Object.Destroy(bolts[j]); bolts[j] = null; }
+                        else bolts[j].SetActive(Random.value > 0.3f);
+                    }
+                    if (nums[j] != null)
+                    {
+                        float a = Seg(age, 0.05f, 0.35f);
+                        nums[j].rectTransform.localScale = Vector3.one * (1f + 0.8f * a);
+                        nums[j].color = new Color(ink.r, ink.g, ink.b, 1f - a);
+                    }
+                }
+                foreach (var sp in sparks)
+                {
+                    float a = Seg(t - sp.hit * stagger, 0f, burst);
+                    sp.img.rectTransform.anchoredPosition = hits[sp.hit].pos + sp.dir * step * 0.9f * Ease(a);
+                    sp.img.rectTransform.localRotation = Quaternion.Euler(0, 0, 200f * a);
+                    sp.img.color = new Color(1f, 1f, 1f, 1f - a);
+                }
+                float fk = 1f - Seg(t, 0f, 0.7f);
+                flash.color = new Color(1f, 1f, 1f, 0.6f * fk * fk);
+                fx.Board.anchoredPosition = basePos + Random.insideUnitCircle * 16f * (1f - t / T);
+                yield return null;
+            }
+            fx.Board.anchoredPosition = basePos;
+            Object.Destroy(root.gameObject);
+        }
+
+        // ------------------------------------------------------------------
+        //  Reloj de arena (tiempo extra y compensaciones): gira junto al cronómetro, «+N s» vuela hasta él,
+        //  que tiembla en rojo. El cronómetro recupera su color y posición exactos en cualquier salida.
+        // ------------------------------------------------------------------
+        public static IEnumerator Hourglass(PunishmentFx fx)
+        {
+            var root = Root("Hourglass", fx);
+            var timer = fx.Timer;
+            var text = timer.GetComponent<Text>();
+            Color col = text.color;
+            Vector2 pos = timer.anchoredPosition;
+            float ratio = timer.lossyScale.x / fx.FxLayer.lossyScale.x;
+            var tc = (Vector2)fx.FxLayer.InverseTransformPoint(timer.TransformPoint(timer.rect.center));
+            // Los dígitos van alineados a la derecha del rectángulo del cronómetro.
+            float tw = Mathf.Min(text.preferredWidth, timer.rect.width) * ratio;
+            float right = tc.x + timer.rect.width * ratio * 0.5f;
+            var digitsAt = new Vector2(right - tw * 0.5f, tc.y);
+
+            const float H = 120f, W = H * 154f / 256f;
+            var hg = Img(root, "hourglass", new Vector2(W, H));
+            var hgAt = new Vector2(right - tw - W * 0.5f - 30f, tc.y);
+            hg.rectTransform.anchoredPosition = hgAt;
+            var hgg = hg.gameObject.AddComponent<CanvasGroup>();
+            var red = ThemePalette.C("#DC2626");
+            var plus = Txt(root, "+" + Mathf.RoundToInt(fx.AddedSeconds) + " s", UiKit.Display, 52, red);
+            var from = hgAt + new Vector2(0f, -H * 0.7f);
+            SudokuGame.Set(plus.rectTransform, Mid, Mid, from, new Vector2(220f, 80f));
+            var pg = plus.gameObject.AddComponent<CanvasGroup>();
+            pg.alpha = 0f;
+            fx.Play(TickTock);
+
+            const float T = 1.4f;
+            for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
+            {
+                float inK = Ease(Seg(t, 0f, 0.2f));
+                hgg.alpha = inK * (1f - Seg(t, 1.15f, 1.4f));
+                hg.rectTransform.localScale = Vector3.one * (0.5f + 0.5f * inK);
+                hg.rectTransform.localRotation = Quaternion.Euler(0, 0, 180f * Ease(Seg(t, 0.2f, 0.6f)));
+
+                float fly = Ease(Seg(t, 0.45f, 0.9f));
+                plus.rectTransform.anchoredPosition = Vector2.Lerp(from, digitsAt, fly) + Vector2.up * Mathf.Sin(fly * Mathf.PI) * 60f;
+                plus.rectTransform.localScale = Vector3.one * (1.15f - 0.4f * fly);
+                pg.alpha = Seg(t, 0.4f, 0.5f) * (1f - Seg(t, 0.85f, 0.95f));
+
+                if (t >= 0.9f)
+                {
+                    text.color = Color.Lerp(red, col, Seg(t, 1.05f, 1.25f));
+                    timer.anchoredPosition = pos + Random.insideUnitCircle * 10f * (1f - Seg(t, 0.9f, 1.2f));
+                }
+                yield return null;
+            }
+            text.color = col;
+            timer.anchoredPosition = pos;
+            Object.Destroy(root.gameObject);
+        }
+
+        // ------------------------------------------------------------------
         //  Utilidades
         // ------------------------------------------------------------------
         static readonly Vector2 Mid = new Vector2(0.5f, 0.5f);
+
+        // La partida dejó de estar en pantalla (p. ej. «‹ Menú»): la animación termina ya.
+        static bool Gone(PunishmentFx fx) => !fx.Board.gameObject.activeInHierarchy;
+
+        static Text Txt(Transform parent, string s, Font font, int size, Color color)
+        {
+            var rt = SudokuGame.NewRect("Text", parent);
+            var txt = rt.gameObject.AddComponent<Text>();
+            txt.font = font; txt.fontSize = size; txt.color = color; txt.text = s;
+            txt.alignment = TextAnchor.MiddleCenter; txt.raycastTarget = false;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow; txt.verticalOverflow = VerticalWrapMode.Overflow;
+            return txt;
+        }
 
         static RectTransform Root(string name, PunishmentFx fx)
         {
@@ -356,20 +721,19 @@ namespace VSDoku
             return clip;
         }
 
-        // Swish: ruido con un paso de banda que barre de agudo a grave, crece y se apaga.
-        static AudioClip MakeSwish()
+        // Barrido de ruido (swish, whoosh): paso de banda que baja de k0 a k1, crece en 'attack' y se apaga.
+        static AudioClip Sweep(string name, float dur, float k0, float k1, float attack, float decay, float gain, int seed)
         {
-            var rng = new System.Random(11);
+            var rng = new System.Random(seed);
             float lp1 = 0f, lp2 = 0f;
-            return Make("swish", 0.45f, t =>
+            return Make(name, dur, t =>
             {
                 float w = (float)(rng.NextDouble() * 2.0 - 1.0);
-                float k = Mathf.Lerp(0.45f, 0.04f, t / 0.45f);
+                float k = Mathf.Lerp(k0, k1, t / dur);
                 lp1 += (w - lp1) * k;
                 lp2 += (lp1 - lp2) * k;
-                float band = lp1 - lp2;
-                float env = Mathf.Min(1f, t / 0.12f) * Mathf.Exp(-Mathf.Max(0f, t - 0.12f) * 12f);
-                return band * env * 3.2f;
+                float env = Mathf.Min(1f, t / attack) * Mathf.Exp(-Mathf.Max(0f, t - attack) * decay);
+                return (lp1 - lp2) * env * gain;
             });
         }
 
@@ -417,6 +781,54 @@ namespace VSDoku
                     v += Mathf.Sin(2f * Mathf.PI * h.f * u) * Mathf.Exp(-u * 70f) * h.amp;
                 }
                 return v;
+            });
+        }
+
+        // Brillo mágico: arpegio agudo de senos que se apagan, con trémolo.
+        static AudioClip MakeShimmer()
+        {
+            float[] notes = { 1568f, 1976f, 2349f, 2794f, 3136f, 3951f };
+            return Make("shimmer", 1.0f, t =>
+            {
+                float v = 0f;
+                for (int i = 0; i < notes.Length; i++)
+                {
+                    float u = t - i * 0.07f;
+                    if (u < 0f) continue;
+                    v += Mathf.Sin(2f * Mathf.PI * notes[i] * u) * Mathf.Exp(-u * 6f) * 0.16f;
+                }
+                return v * (0.8f + 0.2f * Mathf.Sin(t * 2f * Mathf.PI * 11f));
+            });
+        }
+
+        // Barajar: ~22 golpecitos de ruido agudo seguidos, como cartas que pasan.
+        static AudioClip MakeShuffle()
+        {
+            var rng = new System.Random(41);
+            var at = new float[22];
+            for (int i = 0; i < at.Length; i++) at[i] = i * 0.036f + (float)rng.NextDouble() * 0.012f;
+            float lp = 0f;
+            return Make("shuffle", 0.95f, t =>
+            {
+                float w = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (w - lp) * 0.3f;
+                float env = 0f;
+                foreach (float a in at) { float u = t - a; if (u >= 0f && u < 0.03f) env += Mathf.Exp(-u * 180f); }
+                return (w - lp) * env * 0.7f;
+            });
+        }
+
+        // Tic-tac: cuatro chasquidos alternando agudo y grave.
+        static AudioClip MakeTickTock()
+        {
+            var rng = new System.Random(3);
+            return Make("ticktock", 1.0f, t =>
+            {
+                int i = Mathf.Min(3, (int)(t / 0.25f));
+                float u = t - i * 0.25f;
+                float f = i % 2 == 0 ? 3200f : 2000f;
+                float w = (float)(rng.NextDouble() * 2.0 - 1.0);
+                return Mathf.Sin(2f * Mathf.PI * f * u) * Mathf.Exp(-u * 90f) * 0.45f + w * Mathf.Exp(-u * 600f) * 0.4f;
             });
         }
     }

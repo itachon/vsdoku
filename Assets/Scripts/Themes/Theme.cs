@@ -33,5 +33,7 @@ namespace VSDoku
         public abstract Sprite Tile(string id);
         /// <summary>Animación del castigo ya aplicado; el juego queda bloqueado hasta que termina.</summary>
         public abstract IEnumerator Play(PunishmentFx fx);
+        /// <summary>Acaba el castigo «letras» (fx.Cells = casillas que eran letras). No bloquea el juego.</summary>
+        public virtual void OnLettersEnd(PunishmentFx fx) { }
     }
 }

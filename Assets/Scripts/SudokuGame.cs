@@ -1416,10 +1416,18 @@ namespace VSDoku
 
         void EndLetters()
         {
+            var was = new List<int>();
+            for (int i = 0; i < 81; i++) if (asLetter[i] && values[i] != 0) was.Add(i);
             lettersRemaining = 0f;
             Array.Clear(asLetter, 0, 81);
             UpdateErrorsText();
             RefreshBoard();
+            Themes.Current.OnLettersEnd(new PunishmentFx
+            {
+                Kind = PunishmentKind.Letters, Cells = was, PrevValues = was.ConvertAll(i => values[i]),
+                Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
+                CellPos = CellPos, Play = PlaySound, Host = this,
+            });
         }
 
         void ApplyPunishment(Punishment p)
