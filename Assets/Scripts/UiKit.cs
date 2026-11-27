@@ -6,17 +6,16 @@ namespace VSDoku
     /// <summary>Paleta, fuentes y sprite redondeado compartidos por toda la UI.</summary>
     public static class UiKit
     {
-        static Color C(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
-
-        public static readonly Color Bg = C("#F7F7FB");
-        public static readonly Color Ink = C("#1B1F3B");
-        public static readonly Color Muted = C("#4B5070");
-        public static readonly Color Accent = C("#4F46E5");
-        public static readonly Color AccentDark = C("#4338CA");
-        public static readonly Color Border = C("#E4E6F2");
-        public static readonly Color Card = C("#FFFFFF");
-        public static readonly Color Good = C("#16A34A");
-        public static readonly Color Danger = C("#B91C1C");
+        // Colores del tema actual (ver Themes).
+        public static Color Bg => Themes.Current.Palette.Bg;
+        public static Color Ink => Themes.Current.Palette.Ink;
+        public static Color Muted => Themes.Current.Palette.Muted;
+        public static Color Accent => Themes.Current.Palette.Accent;
+        public static Color AccentDark => Themes.Current.Palette.AccentDark;
+        public static Color Border => Themes.Current.Palette.Border;
+        public static Color Card => Themes.Current.Palette.Card;
+        public static Color Good => Themes.Current.Palette.Good;
+        public static Color Danger => Themes.Current.Palette.Danger;
 
         static Font body, semiBold, bold, display;
         public static Font Body => body ? body : body = Load("Inter-Regular");

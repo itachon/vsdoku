@@ -48,22 +48,23 @@ namespace VSDoku
     {
         // ---------- Paleta ----------
         static Color C(string hex) { Color c; ColorUtility.TryParseHtmlString(hex, out c); return c; }
-        static readonly Color ColBg = UiKit.Bg;
-        static readonly Color ColInk = UiKit.Ink;
-        static readonly Color ColMuted = UiKit.Muted;
-        static readonly Color ColAccent = UiKit.Accent;
-        static readonly Color ColAccentDark = UiKit.AccentDark;
-        static readonly Color ColCard = UiKit.Card;
-        static readonly Color ColGrid = UiKit.Ink;
-        static readonly Color ColThin = C("#C7CCE8");
-        static readonly Color ColCell = C("#FFFFFF");
-        static readonly Color ColRelated = C("#EEF0FF");
-        static readonly Color ColSame = C("#DDE2FF");
-        static readonly Color ColSelected = C("#C7D0FF");
-        static readonly Color ColWrongBg = C("#FDE2E2");
-        static readonly Color ColWrong = C("#D12F2F");
-        static readonly Color ColUser = UiKit.Accent;
-        static readonly Color ColGood = UiKit.Good;
+        static ThemePalette Pal => Themes.Current.Palette;
+        static Color ColBg => Pal.Bg;
+        static Color ColInk => Pal.Ink;
+        static Color ColMuted => Pal.Muted;
+        static Color ColAccent => Pal.Accent;
+        static Color ColAccentDark => Pal.AccentDark;
+        static Color ColCard => Pal.Card;
+        static Color ColGrid => Pal.GridThick;
+        static Color ColThin => Pal.GridThin;
+        static Color ColCell => Pal.Cell;
+        static Color ColRelated => Pal.Related;
+        static Color ColSame => Pal.Same;
+        static Color ColSelected => Pal.Selected;
+        static Color ColWrongBg => Pal.WrongBg;
+        static Color ColWrong => Pal.Wrong;
+        static Color ColUser => Pal.User;
+        static Color ColGood => Pal.Good;
 
         const string SaveKey = "saved_game";
         const float RefW = 1080f, RefH = 1750f;
@@ -117,8 +118,9 @@ namespace VSDoku
         int blindRemoved;
         GameObject boardCover;
         Text boardCoverText;
-        bool IsLocked { get { return lockRemaining > 0f || blindRemaining > 0f; } }
-        static readonly Color ColToastPunish = C("#B91C1C");
+        bool fxPlaying; // animación de castigo del tema en curso
+        bool IsLocked { get { return lockRemaining > 0f || blindRemaining > 0f || fxPlaying; } }
+        static Color ColToastPunish => Pal.Toast;
 
         // Sonido y efectos
         static readonly Color ColFlash = C("#BDEFD0");
@@ -141,9 +143,7 @@ namespace VSDoku
         bool starsActive;
         // Rayos al recibir un castigo
         static readonly Vector2 BoardPos = new Vector2(0, -170);
-        RectTransform boardRect, boltRoot;
-        Image boltFlash;
-        AudioClip thunderClip;
+        RectTransform boardRect, boltRoot, keypadArea;
         readonly List<int> struck = new List<int>(); // casillas borradas por el castigo actual
 
         static readonly string[] StarColors ={ "#FFD54A", "#FFE98A", "#FFB300", "#FFF3C4", "#FF9F1C" };
@@ -319,10 +319,12 @@ namespace VSDoku
                 ("samurai", 1f, 0.271f, -19f, 0f, 110f, -8f),
                 ("kakuro", 0f, 0.031f, 50f, 0f, 96f, 10f),
             };
-            foreach (var t in tiles)
+            var theme = Themes.Current;
+            for (int k = 0; k < tiles.Length && k < theme.BackgroundTiles.Length; k++)
             {
-                var img = NewImage("Tile_" + t.id, root, Color.white);
-                img.sprite = UiKit.Tile(t.id);
+                var t = tiles[k];
+                var img = NewImage("Tile_" + theme.BackgroundTiles[k], root, Color.white);
+                img.sprite = theme.Tile(theme.BackgroundTiles[k]);
                 img.raycastTarget = false;
                 Set(img.rectTransform, new Vector2(t.ax, t.ay), new Vector2(0.5f, 0.5f),
                     new Vector2(t.dx, t.dy), new Vector2(t.size * U, t.size * U));
@@ -357,7 +359,7 @@ namespace VSDoku
 
         Text SectionLabel(Transform parent, string s)
         {
-            var t = NewText(parent, s, 33, ColAccentDark, TextAnchor.MiddleLeft, FontStyle.Bold);
+            var t = NewText(parent, s, 33, Pal.Label, TextAnchor.MiddleLeft, FontStyle.Bold);
             Fixed(t.gameObject, 45);
             return t;
         }
@@ -474,12 +476,12 @@ namespace VSDoku
                 Image fill;
                 BorderedButton(dgrid, hard ? UiKit.Danger : UiKit.Border, hard ? UiKit.Danger : ColCard, hard ? 0f : 1 * U, 14 * U,
                                () => ShowSetup(d), out fill);
-                var lbl = NewText(fill.transform, DifficultyInfo.Name(d), 39, hard ? Color.white : ColInk,
+                var lbl = NewText(fill.transform, DifficultyInfo.Name(d), 39, hard ? Pal.DangerText : ColInk,
                                   TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
                 Set(lbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(33, 20), new Vector2(250, 50));
                 for (int k = 0; k < 6; k++)
                     Bar(fill.transform, new Vector2(0, 0.5f), new Vector2(33 + k * 33.5f, -24), new Vector2(10 * U, 4 * U),
-                        hard ? Color.white : k <= i ? ColAccent : UiKit.Border, 2 * U, 0f);
+                        hard ? Pal.DangerText : k <= i ? ColAccent : UiKit.Border, 2 * U, 0f);
             }
         }
 
@@ -598,18 +600,21 @@ namespace VSDoku
             for (int n = 1; n <= 9; n++)
             {
                 int num = n;
-                var b = GameBtn(screen, n.ToString(), UiKit.Display, 64, ColAccent, () => PressNumber(num), out bf, out bl);
+                var b = GameBtn(screen, n.ToString(), Themes.Current.Digits, 64, Pal.KeypadDigit, () => PressNumber(num), out bf, out bl);
                 Set((RectTransform)b.transform, new Vector2(0.5f, 0), new Vector2(0, 0),
                     new Vector2(-500 + (n - 1) * 112, 50), new Vector2(104, 150));
                 numButtons[n] = b;
             }
+            // Rectángulo del teclado (sin gráfico) para que los temas sitúen sus animaciones.
+            keypadArea = NewRect("KeypadArea", screen);
+            Set(keypadArea, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-500, 50), new Vector2(8 * 112 + 104, 150));
 
             // Aviso de errores / castigos (entre el tablero y las herramientas)
             toastImage = NewImage("Toast", screen, ColToastPunish);
             UiKit.Round(toastImage, 24f);
             Set(toastImage.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -1185), new Vector2(1000, 110));
             toastImage.raycastTarget = false;
-            toastText = NewText(toastImage.transform, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            toastText = NewText(toastImage.transform, "", 38, Pal.ToastText, TextAnchor.MiddleCenter, FontStyle.Bold);
             toastImage.gameObject.SetActive(false);
         }
 
@@ -986,6 +991,10 @@ namespace VSDoku
         void StartNewGame(Difficulty d)
         {
             StopAllCoroutines();
+            // Si se cortó una animación de castigo: desbloquear y limpiar su capa.
+            fxPlaying = false;
+            boardRect.anchoredPosition = BoardPos;
+            foreach (Transform c in boltRoot) Destroy(c.gameObject);
             StartCoroutine(StartNewGameRoutine(d));
         }
 
@@ -1203,7 +1212,7 @@ namespace VSDoku
                     : (asLetter[i] && !given) ? ((char)('A' + v - 1)).ToString()
                     : v.ToString();
                 cv.value.color = wrong ? ColWrong : (given ? ColInk : ColUser);
-                cv.value.font = given ? UiKit.Bold : UiKit.Body;
+                cv.value.font = given ? Themes.Current.GivenDigits : Themes.Current.UserDigits;
 
                 RefreshNotes(cv, v == 0 ? notes[i] : 0);
             }
@@ -1255,10 +1264,32 @@ namespace VSDoku
             if (p != null)
             {
                 struck.Clear();
+                var before = (int[])values.Clone();
+                float elapsedBefore = elapsed;
+                fxPlaying = true; // bloquea ya, para que ApplyPunishment pinte el teclado deshabilitado
                 ApplyPunishment(p);
-                StartCoroutine(LightningRoutine());
+                var fx = new PunishmentFx
+                {
+                    Kind = p.Kind, Punishment = p,
+                    Cells = new List<int>(struck),
+                    PrevValues = struck.ConvertAll(i => before[i]),
+                    Blind = blindRemaining > 0f,
+                    AddedSeconds = elapsed - elapsedBefore,
+                    Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
+                    CellPos = CellPos, Play = PlaySound, Host = this,
+                    StillLocked = () => lockRemaining > 0f,
+                    StillBlind = () => blindRemaining > 0f,
+                };
+                StartCoroutine(PlayFx(fx));
             }
             else ShowToast("¡Error! (castigos desactivados)", 2.5f, C("#E08A00"));
+        }
+
+        IEnumerator PlayFx(PunishmentFx fx)
+        {
+            yield return Themes.Current.Play(fx);
+            fxPlaying = false;
+            RefreshBoard();
         }
 
         void UpdateErrorsText()
@@ -1452,6 +1483,7 @@ namespace VSDoku
                 }
 
                 case PunishmentKind.ResetBoard:
+                    for (int i = 0; i < 81; i++) if (givens[i] == 0 && values[i] != 0) struck.Add(i);
                     Array.Copy(givens, values, 81);
                     Array.Clear(notes, 0, 81);
                     undoStack.Clear();
@@ -1626,96 +1658,17 @@ namespace VSDoku
             return clip;
         }
 
-        // ---------- Rayos (castigos) ----------
+        // ---------- Capa de efectos de castigo (la usan los temas) ----------
         void BuildLightning()
         {
             boltRoot = NewRect("Lightning", safeRoot);
             Stretch(boltRoot);
-            boltFlash = NewImage("Flash", boltRoot, Color.clear);
-            Stretch(boltFlash.rectTransform);
-            boltFlash.raycastTarget = false;
-            thunderClip = Thunder();
         }
 
         Vector2 CellPos(int i)
         {
             var r = cells[i].rect;
             return boltRoot.InverseTransformPoint(r.TransformPoint(r.rect.center));
-        }
-
-        // Destello, rayos que caen sobre las casillas borradas, temblor del tablero y trueno.
-        IEnumerator LightningRoutine()
-        {
-            PlaySound(thunderClip);
-            var targets = new List<Vector2>();
-            // Con el tablero oculto no se apunta a las casillas borradas, para no delatarlas.
-            if (blindRemaining <= 0f) foreach (int i in struck) targets.Add(CellPos(i));
-            while (targets.Count < 3) targets.Add(CellPos(UnityEngine.Random.Range(0, 81)));
-
-            var bolts = new List<GameObject>();
-            const float dur = 0.7f;
-            for (float t = 0f; t < dur; t += Time.unscaledDeltaTime)
-            {
-                while (bolts.Count < targets.Count && t >= bolts.Count * 0.07f)
-                    bolts.Add(MakeBolt(targets[bolts.Count]));
-                float k = 1f - t / dur;
-                boltFlash.color = new Color(1f, 1f, 1f, 0.6f * k * k);
-                foreach (var b in bolts) b.SetActive(UnityEngine.Random.value > 0.3f);
-                boardRect.anchoredPosition = BoardPos + UnityEngine.Random.insideUnitCircle * 16f * k;
-                yield return null;
-            }
-            foreach (var b in bolts) Destroy(b);
-            boltFlash.color = Color.clear;
-            boardRect.anchoredPosition = BoardPos;
-        }
-
-        // Rayo en zigzag desde arriba de la pantalla hasta 'end' (coordenadas de boltRoot).
-        GameObject MakeBolt(Vector2 end)
-        {
-            var root = NewRect("Bolt", boltRoot);
-            var start = new Vector2(end.x + UnityEngine.Random.Range(-160f, 160f), boltRoot.rect.height / 2f + 40f);
-            const int segs = 10;
-            var prev = start;
-            for (int s = 1; s <= segs; s++)
-            {
-                var p = Vector2.Lerp(start, end, s / (float)segs);
-                if (s < segs) p.x += UnityEngine.Random.Range(-45f, 45f);
-                BoltSegment(root, prev, p, 26f, new Color(0.55f, 0.75f, 1f, 0.35f)); // brillo
-                BoltSegment(root, prev, p, 7f, new Color(1f, 1f, 0.92f, 1f));       // núcleo
-                prev = p;
-            }
-            return root.gameObject;
-        }
-
-        static void BoltSegment(Transform parent, Vector2 a, Vector2 b, float width, Color color)
-        {
-            var img = NewImage("Seg", parent, color);
-            img.raycastTarget = false;
-            var d = b - a;
-            Set(img.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), (a + b) / 2f, new Vector2(width, d.magnitude + width / 2f));
-            img.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
-        }
-
-        // Trueno: chasquido inicial + retumbo grave (ruido filtrado) que se apaga.
-        static AudioClip Thunder()
-        {
-            const int rate = 44100;
-            int n = (int)(rate * 1.6f);
-            var data = new float[n];
-            var rng = new System.Random(7);
-            float lp = 0f;
-            for (int s = 0; s < n; s++)
-            {
-                float t = s / (float)rate;
-                float w = (float)(rng.NextDouble() * 2.0 - 1.0);
-                lp += (w - lp) * 0.08f;
-                float crack = w * Mathf.Exp(-t * 25f) * 0.5f;
-                float rumble = lp * Mathf.Exp(-t * 2.2f) * (1f + 0.5f * Mathf.Sin(t * 9f)) * 2.5f;
-                data[s] = Mathf.Clamp((crack + rumble) * Mathf.Min(1f, t * 400f), -1f, 1f);
-            }
-            var clip = AudioClip.Create("thunder", n, 1, rate, false);
-            clip.SetData(data, 0);
-            return clip;
         }
 
         // ---------- Lluvia de estrellas ----------
@@ -1886,7 +1839,7 @@ namespace VSDoku
         // =====================================================================
         //  Helpers de UI
         // =====================================================================
-        static RectTransform NewRect(string name, Transform parent)
+        internal static RectTransform NewRect(string name, Transform parent)
         {
             var go = new GameObject(name, typeof(RectTransform));
             var rt = (RectTransform)go.transform;
@@ -1894,7 +1847,7 @@ namespace VSDoku
             return rt;
         }
 
-        static void Stretch(RectTransform rt)
+        internal static void Stretch(RectTransform rt)
         {
             rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
             rt.offsetMin = rt.offsetMax = Vector2.zero;
@@ -1906,7 +1859,7 @@ namespace VSDoku
             rt.offsetMin = new Vector2(left, 0); rt.offsetMax = new Vector2(-right, 0);
         }
 
-        static void Set(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
+        internal static void Set(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
         {
             rt.anchorMin = rt.anchorMax = anchor;
             rt.pivot = pivot;
@@ -1922,7 +1875,7 @@ namespace VSDoku
             le.minHeight = height;
         }
 
-        static Image NewImage(string name, Transform parent, Color color)
+        internal static Image NewImage(string name, Transform parent, Color color)
         {
             var rt = NewRect(name, parent);
             var img = rt.gameObject.AddComponent<Image>();
