@@ -43,3 +43,9 @@ crashlytics-build.properties
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Temporales de build Android y recuperación de escenas de Unity
+/.utmp/
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta
+/.superpowers/
