@@ -1,0 +1,1632 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace VSDoku
+{
+    /// <summary>Se crea sola al iniciar la app: construye toda la interfaz (menú, partida, tiempos).</summary>
+    public static class SudokuBootstrap
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Init()
+        {
+            if (UnityEngine.Object.FindAnyObjectByType<SudokuGame>() != null) return;
+            new GameObject("SudokuGame").AddComponent<SudokuGame>();
+        }
+    }
+
+    [Serializable]
+    class SavedGame
+    {
+        public int difficulty;
+        public int[] givens;
+        public int[] solution;
+        public int[] values;
+        public int[] notes;
+        public float elapsed;
+        public int mistakes;
+        public bool relaxed;
+        public int punishMask = -1; // castigos activados en esta partida (-1 = partida antigua: todos)
+        public int hints = -1;      // pistas que quedan (-1 = calcular)
+    }
+
+    class CellView
+    {
+        public Image bg;
+        public Text value;
+        public Text[] notes; // se crean al primer uso
+        public RectTransform rect;
+    }
+
+    public class SudokuGame : MonoBehaviour
+    {
+        // ---------- Paleta ----------
+        static Color C(string hex) { Color c; ColorUtility.TryParseHtmlString(hex, out c); return c; }
+        static readonly Color ColBg = C("#F3F5F9");
+        static readonly Color ColInk = C("#1F2937");
+        static readonly Color ColMuted = C("#6B7280");
+        static readonly Color ColAccent = C("#3B6FE0");
+        static readonly Color ColAccentDark = C("#2B55B5");
+        static readonly Color ColCard = C("#FFFFFF");
+        static readonly Color ColGrid = C("#1F2937");
+        static readonly Color ColCell = C("#FFFFFF");
+        static readonly Color ColRelated = C("#E6ECF8");
+        static readonly Color ColSame = C("#C5D5F4");
+        static readonly Color ColSelected = C("#9DBBF0");
+        static readonly Color ColWrongBg = C("#FBD5D5");
+        static readonly Color ColWrong = C("#D12F2F");
+        static readonly Color ColUser = C("#2B55B5");
+        static readonly Color ColGood = C("#1E9E5A");
+
+        const string SaveKey = "saved_game";
+        const float RefW = 1080f, RefH = 1750f;
+
+        // ---------- UI ----------
+        Font font;
+        Canvas canvas;
+        CanvasScaler scaler;
+        RectTransform safeRoot;
+        GameObject menuScreen, gameScreen, timesScreen, winOverlay, loadingOverlay, setupScreen;
+
+        // Selección de castigos (antes de empezar) y pistas
+        const string MaskKey = "punish_mask";
+        Difficulty setupDifficulty;
+        int enabledMask;          // castigos marcados en la pantalla de selección
+        int gameMask;             // castigos activos en la partida en curso
+        int hintsLeft;
+        bool hintPlacing;
+        Text setupTitle, setupInfo, setupStartLabel;
+        readonly Image[] setupChecks = new Image[32];
+        readonly Image[] setupRowBg = new Image[32];
+        readonly Text[] setupLabels = new Text[32];
+        readonly Text[] setupTags = new Text[32];
+        Button hintButton;
+        Text hintLabel;
+
+        // Menú
+        Button continueButton;
+        Text continueLabel;
+
+        // Partida
+        Text timerText, difficultyText;
+        readonly CellView[] cells = new CellView[81];
+        readonly Button[] numButtons = new Button[10];
+        Button notesButton, undoButton;
+        Text notesLabel;
+        Text winTitle, winTime, winInfo;
+
+        // Errores y castigos
+        Text errorsText, toastText;
+        Image toastImage;
+        int mistakes;
+        bool relaxed; // true si se borraron pistas imprescindibles (varias soluciones)
+        float lockRemaining;
+        float toastUntil;
+        float lettersRemaining; // castigo "números como letras"
+        int lastLettersSecond = -1;
+        readonly bool[] asLetter = new bool[81];
+        float blindRemaining;   // tablero oculto
+        int blindRemoved;
+        GameObject boardCover;
+        Text boardCoverText;
+        bool IsLocked { get { return lockRemaining > 0f || blindRemaining > 0f; } }
+        static readonly Color ColToastPunish = C("#B3261E");
+
+        // Sonido y efectos
+        static readonly Color ColFlash = C("#BDEFD0");
+        AudioSource audioSrc;
+        AudioClip chimeClip, fanfareClip;
+        readonly float[] flashUntil = new float[81];
+        bool flashing;
+        float flashEnd;
+
+        class Star
+        {
+            public RectTransform rt;
+            public Image img;
+            public float x, y, speed, rot, rotSpeed, delay, sway, phase, size;
+            public bool done;
+        }
+        RectTransform starRoot;
+        Sprite starSprite;
+        readonly List<Star> stars = new List<Star>();
+        bool starsActive;
+        static readonly string[] StarColors = { "#FFD54A", "#FFE98A", "#FFB300", "#FFF3C4", "#FF9F1C" };
+
+        // Tiempos
+        Difficulty timesTab = Difficulty.MuyFacil;
+        readonly Button[] tabButtons = new Button[DifficultyInfo.Count];
+        RectTransform timesContent;
+        Text timesBest;
+
+        // ---------- Estado ----------
+        Difficulty difficulty;
+        int[] givens = new int[81];
+        int[] solution = new int[81];
+        int[] values = new int[81];
+        int[] notes = new int[81]; // bitmask: bit n = nota n
+        int selected = -1;
+        bool notesMode;
+        bool playing;
+        float elapsed;
+        int lastShownSecond = -1;
+        int lastW, lastH;
+        readonly List<List<int[]>> undoStack = new List<List<int[]>>();
+
+        // =====================================================================
+        void Awake()
+        {
+            Application.targetFrameRate = 60;
+            Screen.orientation = ScreenOrientation.Portrait;
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = ColBg;
+            }
+
+            BuildEventSystem();
+            BuildCanvas();
+            BuildMenu();
+            BuildGame();
+            BuildTimes();
+            enabledMask = PlayerPrefs.GetInt(MaskKey, Punishments.AllMask) & Punishments.AllMask;
+            BuildSetup();
+            BuildWinOverlay();
+            BuildStars();
+            BuildLoading();
+            BuildAudio();
+            ShowMenu();
+        }
+
+        void Update()
+        {
+            if (Screen.width != lastW || Screen.height != lastH) ApplyScreenLayout();
+
+            if (playing)
+            {
+                float step = Mathf.Min(Time.unscaledDeltaTime, 1f);
+                elapsed += step;
+                if (blindRemaining > 0f)
+                {
+                    blindRemaining -= step;
+                    if (blindRemaining <= 0f) EndBlind();
+                    else SetBlindText();
+                }
+                else if (lockRemaining > 0f)
+                {
+                    lockRemaining -= step;
+                    if (lockRemaining <= 0f) { lockRemaining = 0f; HideToast(); RefreshBoard(); }
+                    else toastText.text = "¡Castigo! Teclado bloqueado: " + Mathf.CeilToInt(lockRemaining) + " s";
+                }
+                else if (toastImage.gameObject.activeSelf && Time.unscaledTime > toastUntil) HideToast();
+
+                if (lettersRemaining > 0f)
+                {
+                    lettersRemaining -= step;
+                    if (lettersRemaining <= 0f) EndLetters();
+                    else if (Mathf.CeilToInt(lettersRemaining) != lastLettersSecond) UpdateErrorsText();
+                }
+                int s = Mathf.FloorToInt(elapsed);
+                if (s != lastShownSecond)
+                {
+                    lastShownSecond = s;
+                    timerText.text = TimeStore.Format(elapsed);
+                }
+            }
+
+            if (starsActive) UpdateStars();
+            if (flashing && Time.unscaledTime > flashEnd) { flashing = false; RefreshBoard(); }
+
+            // Botón "atrás" de Android = tecla Escape
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                if (winOverlay.activeSelf) { ShowMenu(); }
+                else if (gameScreen.activeSelf) { SaveIfPlaying(); ShowMenu(); }
+                else if (timesScreen.activeSelf || setupScreen.activeSelf) { ShowMenu(); }
+                else Application.Quit();
+            }
+        }
+
+        void OnApplicationPause(bool paused) { if (paused) SaveIfPlaying(); }
+        void OnApplicationQuit() { SaveIfPlaying(); }
+
+        // =====================================================================
+        //  Construcción de UI
+        // =====================================================================
+        void BuildEventSystem()
+        {
+            if (FindAnyObjectByType<EventSystem>() != null) return;
+            var go = new GameObject("EventSystem");
+            go.AddComponent<EventSystem>();
+            var module = go.AddComponent<InputSystemUIInputModule>();
+            module.AssignDefaultActions();
+        }
+
+        void BuildCanvas()
+        {
+            var go = new GameObject("Canvas");
+            go.transform.SetParent(transform, false);
+            canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            go.AddComponent<GraphicRaycaster>();
+
+            var bg = NewImage("Background", go.transform, ColBg);
+            Stretch(bg.rectTransform);
+            bg.raycastTarget = false;
+
+            safeRoot = NewRect("SafeArea", go.transform);
+            ApplyScreenLayout();
+        }
+
+        void ApplyScreenLayout()
+        {
+            lastW = Screen.width; lastH = Screen.height;
+            scaler.scaleFactor = Mathf.Max(0.1f, Mathf.Min(Screen.width / RefW, Screen.height / RefH));
+            Rect sa = Screen.safeArea;
+            safeRoot.anchorMin = new Vector2(sa.xMin / Screen.width, sa.yMin / Screen.height);
+            safeRoot.anchorMax = new Vector2(sa.xMax / Screen.width, sa.yMax / Screen.height);
+            safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
+        }
+
+        RectTransform NewScreen(string name)
+        {
+            var rt = NewRect(name, safeRoot);
+            Stretch(rt);
+            return rt;
+        }
+
+        // ---------- Menú ----------
+        void BuildMenu()
+        {
+            var screen = NewScreen("Menu");
+            menuScreen = screen.gameObject;
+
+            var box = NewRect("Box", screen);
+            Set(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 0));
+            var vl = box.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.spacing = 22;
+            vl.childAlignment = TextAnchor.MiddleCenter;
+            vl.childControlWidth = true; vl.childControlHeight = true;
+            vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+            var fit = box.gameObject.AddComponent<ContentSizeFitter>();
+            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var title = NewText(box, "SUDOKU", 140, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Fixed(title.gameObject, 190);
+            var sub = NewText(box, "Elige la dificultad", 44, ColMuted);
+            Fixed(sub.gameObject, 80);
+
+            continueButton = NewButton(box, "", ColGood, Color.white, 46, ContinueGame);
+            continueLabel = continueButton.GetComponentInChildren<Text>();
+            Fixed(continueButton.gameObject, 130);
+
+            for (int i = 0; i < DifficultyInfo.Count; i++)
+            {
+                var d = (Difficulty)i;
+                var b = NewButton(box, DifficultyInfo.Name(d), ColAccent, Color.white, 52, () => ShowSetup(d));
+                Fixed(b.gameObject, 115);
+                if (d == Difficulty.Imposible) b.GetComponent<Image>().color = C("#B3261E");
+            }
+
+            var spacer = NewRect("Spacer", box);
+            Fixed(spacer.gameObject, 16);
+
+            var times = NewButton(box, "Mejores tiempos", ColCard, ColAccentDark, 48, () => ShowTimes(difficulty));
+            Fixed(times.gameObject, 130);
+        }
+
+        // ---------- Partida ----------
+        const float CellSize = 104f, ThinGap = 3f, ThickGap = 8f, BoardPad = 8f;
+
+        static float CellOffset(int index)
+        {
+            // posición (en px) de la casilla 'index' (0..8) dentro de una fila/columna
+            float o = index * CellSize;
+            for (int k = 1; k <= index; k++) o += (k % 3 == 0) ? ThickGap : ThinGap;
+            return o;
+        }
+
+        void BuildGame()
+        {
+            var screen = NewScreen("Game");
+            gameScreen = screen.gameObject;
+
+            // Cabecera
+            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, () => { SaveIfPlaying(); ShowMenu(); });
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+
+            difficultyText = NewText(screen, "", 44, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Set(difficultyText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -25), new Vector2(380, 60));
+
+            errorsText = NewText(screen, "", 30, ColMuted, TextAnchor.MiddleCenter);
+            Set(errorsText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -85), new Vector2(440, 50));
+
+            timerText = NewText(screen, "00:00", 56, ColInk, TextAnchor.MiddleRight, FontStyle.Bold);
+            Set(timerText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -30), new Vector2(260, 100));
+
+            // Tablero
+            float size = CellOffset(8) + CellSize + BoardPad * 2;
+            var board = NewImage("Board", screen, ColGrid);
+            Set(board.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(size, size));
+
+            for (int i = 0; i < 81; i++)
+            {
+                int r = i / 9, c = i % 9;
+                var img = NewImage("Cell" + i, board.transform, ColCell);
+                Set(img.rectTransform, new Vector2(0, 1), new Vector2(0, 1),
+                    new Vector2(BoardPad + CellOffset(c), -(BoardPad + CellOffset(r))), new Vector2(CellSize, CellSize));
+                var btn = img.gameObject.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.transition = Selectable.Transition.None;
+                int idx = i;
+                btn.onClick.AddListener(() => SelectCell(idx));
+
+                var t = NewText(img.transform, "", 64, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                cells[i] = new CellView { bg = img, value = t, rect = img.rectTransform };
+            }
+
+            // Tapa que oculta el tablero (castigo "tablero oculto")
+            var cover = NewImage("Cover", board.transform, ColGrid);
+            Stretch(cover.rectTransform);
+            boardCoverText = NewText(cover.transform, "", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            boardCover = cover.gameObject;
+            boardCover.SetActive(false);
+
+            // Herramientas
+            undoButton = NewButton(screen, "Deshacer", ColCard, ColAccentDark, 36, Undo);
+            Set((RectTransform)undoButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-500, 230), new Vector2(235, 120));
+
+            var erase = NewButton(screen, "Borrar", ColCard, ColAccentDark, 36, EraseSelected);
+            Set((RectTransform)erase.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-245, 230), new Vector2(235, 120));
+
+            hintButton = NewButton(screen, "Pista", ColCard, ColAccentDark, 36, UseHint);
+            hintLabel = hintButton.GetComponentInChildren<Text>();
+            Set((RectTransform)hintButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(265, 230), new Vector2(235, 120));
+
+            notesButton = NewButton(screen, "Notas: NO", ColCard, ColAccentDark, 36, ToggleNotes);
+            notesLabel = notesButton.GetComponentInChildren<Text>();
+            Set((RectTransform)notesButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(10, 230), new Vector2(235, 120));
+
+            // Teclado numérico
+            for (int n = 1; n <= 9; n++)
+            {
+                int num = n;
+                var b = NewButton(screen, n.ToString(), ColAccent, Color.white, 64, () => PressNumber(num));
+                Set((RectTransform)b.transform, new Vector2(0.5f, 0), new Vector2(0, 0),
+                    new Vector2(-500 + (n - 1) * 112, 50), new Vector2(104, 150));
+                numButtons[n] = b;
+            }
+
+            // Aviso de errores / castigos (entre el tablero y las herramientas)
+            toastImage = NewImage("Toast", screen, ColToastPunish);
+            Set(toastImage.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -1185), new Vector2(1000, 110));
+            toastImage.raycastTarget = false;
+            toastText = NewText(toastImage.transform, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            toastImage.gameObject.SetActive(false);
+        }
+
+        // ---------- Tiempos ----------
+        void BuildTimes()
+        {
+            var screen = NewScreen("Times");
+            timesScreen = screen.gameObject;
+
+            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, ShowMenu);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+
+            var title = NewText(screen, "Mejores tiempos", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Set(title.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(60, -30), new Vector2(640, 100));
+
+            // Pestañas por nivel
+            var tabs = NewRect("Tabs", screen);
+            Set(tabs, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -160), new Vector2(1040, 90));
+            for (int i = 0; i < DifficultyInfo.Count; i++)
+            {
+                var d = (Difficulty)i;
+                var b = NewButton(tabs, DifficultyInfo.Name(d), ColCard, ColAccentDark, 24, () => { timesTab = d; RefreshTimes(); });
+                Set((RectTransform)b.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(i * 175, 0), new Vector2(165, 90));
+                tabButtons[i] = b;
+            }
+
+            timesBest = NewText(screen, "", 44, ColMuted, TextAnchor.MiddleCenter);
+            Set(timesBest.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -270), new Vector2(1000, 90));
+
+            // Lista con scroll
+            var scrollRt = NewRect("Scroll", screen);
+            scrollRt.anchorMin = new Vector2(0.5f, 0); scrollRt.anchorMax = new Vector2(0.5f, 1);
+            scrollRt.pivot = new Vector2(0.5f, 1);
+            scrollRt.sizeDelta = new Vector2(1000, 0);
+            scrollRt.offsetMin = new Vector2(-500, 40);
+            scrollRt.offsetMax = new Vector2(500, -380);
+
+            var viewport = NewImage("Viewport", scrollRt, new Color(0, 0, 0, 0));
+            Stretch(viewport.rectTransform);
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            timesContent = NewRect("Content", viewport.transform);
+            timesContent.anchorMin = new Vector2(0, 1); timesContent.anchorMax = new Vector2(1, 1);
+            timesContent.pivot = new Vector2(0.5f, 1);
+            timesContent.offsetMin = timesContent.offsetMax = Vector2.zero;
+            var vl = timesContent.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.spacing = 10;
+            vl.childControlWidth = true; vl.childControlHeight = true;
+            vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+            timesContent.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var sr = scrollRt.gameObject.AddComponent<ScrollRect>();
+            sr.viewport = viewport.rectTransform;
+            sr.content = timesContent;
+            sr.horizontal = false;
+            sr.vertical = true;
+            sr.movementType = ScrollRect.MovementType.Elastic;
+            sr.scrollSensitivity = 40;
+        }
+
+        void RefreshTimes()
+        {
+            for (int i = 0; i < tabButtons.Length; i++)
+            {
+                bool on = i == (int)timesTab;
+                var img = tabButtons[i].GetComponent<Image>();
+                img.color = on ? ColAccent : ColCard;
+                tabButtons[i].GetComponentInChildren<Text>().color = on ? Color.white : ColAccentDark;
+            }
+
+            for (int i = timesContent.childCount - 1; i >= 0; i--)
+                Destroy(timesContent.GetChild(i).gameObject);
+
+            var list = TimeStore.Load(timesTab);
+            timesBest.text = list.Count == 0
+                ? "Sin partidas todavía"
+                : "Mejor: " + TimeStore.Format(list[0].seconds) + "   ·   Partidas: " + list.Count;
+
+            if (list.Count == 0)
+            {
+                var empty = NewText(timesContent, "Completa un sudoku de nivel\n\"" + DifficultyInfo.Name(timesTab) + "\" para ver tu tiempo aquí.",
+                    38, ColMuted);
+                Fixed(empty.gameObject, 260);
+                return;
+            }
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var row = NewImage("Row" + i, timesContent, i == 0 ? C("#E3F5EA") : ColCard);
+                Fixed(row.gameObject, 110);
+
+                var rank = NewText(row.transform, "#" + (i + 1), 44, i == 0 ? ColGood : ColMuted, TextAnchor.MiddleLeft, FontStyle.Bold);
+                Stretch(rank.rectTransform, new Vector2(0, 0), new Vector2(0.2f, 1), 30, 0);
+
+                var time = NewText(row.transform, TimeStore.Format(list[i].seconds), 52, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                Stretch(time.rectTransform, new Vector2(0.2f, 0), new Vector2(0.58f, 1), 0, 0);
+
+                string date = new DateTime(list[i].dateTicks).ToString("dd/MM/yyyy HH:mm");
+                var d = NewText(row.transform, date, 30, ColMuted, TextAnchor.MiddleRight);
+                Stretch(d.rectTransform, new Vector2(0.58f, 0), new Vector2(1, 1), 0, 30);
+            }
+        }
+
+        // ---------- Pantalla de victoria ----------
+        void BuildWinOverlay()
+        {
+            var overlay = NewImage("WinOverlay", safeRoot, new Color(0, 0, 0, 0.6f));
+            Stretch(overlay.rectTransform);
+            winOverlay = overlay.gameObject;
+
+            var card = NewImage("Card", overlay.transform, ColCard);
+            Set(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 900));
+
+            winTitle = NewText(card.transform, "¡Completado!", 76, ColGood, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Set(winTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -50), new Vector2(800, 110));
+
+            winTime = NewText(card.transform, "00:00", 130, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Set(winTime.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(800, 160));
+
+            winInfo = NewText(card.transform, "", 38, ColMuted, TextAnchor.MiddleCenter);
+            Set(winInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -340), new Vector2(800, 130));
+
+            var again = NewButton(card.transform, "Jugar de nuevo", ColAccent, Color.white, 48, () => StartNewGame(difficulty));
+            Set((RectTransform)again.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 280), new Vector2(760, 120));
+
+            var times = NewButton(card.transform, "Ver tiempos", ColCard, ColAccentDark, 44, () => ShowTimes(difficulty));
+            Set((RectTransform)times.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(760, 110));
+            times.GetComponent<Image>().color = C("#E6ECF8");
+
+            var menu = NewButton(card.transform, "Menú principal", ColCard, ColAccentDark, 44, ShowMenu);
+            Set((RectTransform)menu.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(760, 110));
+            menu.GetComponent<Image>().color = C("#E6ECF8");
+
+            winOverlay.SetActive(false);
+        }
+
+        void BuildLoading()
+        {
+            var overlay = NewImage("Loading", safeRoot, new Color(ColBg.r, ColBg.g, ColBg.b, 0.95f));
+            Stretch(overlay.rectTransform);
+            var t = NewText(overlay.transform, "Generando sudoku…", 56, ColInk);
+            Stretch(t.rectTransform);
+            loadingOverlay = overlay.gameObject;
+            loadingOverlay.SetActive(false);
+        }
+
+        // =====================================================================
+        //  Selección de castigos (antes de empezar)
+        // =====================================================================
+        void BuildSetup()
+        {
+            var screen = NewScreen("Setup");
+            setupScreen = screen.gameObject;
+
+            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, ShowMenu);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+
+            setupTitle = NewText(screen, "", 50, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Set(setupTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(60, -30), new Vector2(660, 100));
+
+            setupInfo = NewText(screen, "", 38, ColMuted);
+            Set(setupInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(1000, 60));
+
+            var all = NewButton(screen, "Marcar todos", ColCard, ColAccentDark, 34,
+                () => { enabledMask = Punishments.AllMask; RefreshSetup(); });
+            Set((RectTransform)all.transform, new Vector2(0.5f, 1), new Vector2(1, 1), new Vector2(-10, -215), new Vector2(490, 80));
+            var none = NewButton(screen, "Desmarcar todos", ColCard, ColAccentDark, 34,
+                () => { enabledMask = 0; RefreshSetup(); });
+            Set((RectTransform)none.transform, new Vector2(0.5f, 1), new Vector2(0, 1), new Vector2(10, -215), new Vector2(490, 80));
+
+            int n = Punishments.All.Length;
+            const float rowH = 84f, gap = 8f;
+            var list = NewRect("List", screen);
+            Set(list, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -315), new Vector2(1000, n * rowH + (n - 1) * gap));
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                var row = NewButton(list, "", ColCard, ColInk, 30, () => ToggleSetupPunishment(idx));
+                Set((RectTransform)row.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -i * (rowH + gap)), new Vector2(1000, rowH));
+                setupRowBg[i] = row.GetComponent<Image>();
+
+                var box = NewImage("Box", row.transform, ColMuted);
+                Set(box.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(24, 0), new Vector2(50, 50));
+                box.raycastTarget = false;
+                var fill = NewImage("Fill", box.transform, Color.white);
+                Set(fill.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(42, 42));
+                fill.raycastTarget = false;
+                var check = NewImage("Check", fill.transform, ColAccent);
+                Set(check.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30, 30));
+                check.raycastTarget = false;
+                setupChecks[i] = check;
+
+                var label = NewText(row.transform, (i + 1) + ". " + Punishments.All[i].Title, 31, ColInk, TextAnchor.MiddleLeft);
+                Stretch(label.rectTransform, new Vector2(0, 0), new Vector2(0.78f, 1), 95, 0);
+                setupLabels[i] = label;
+
+                var tag = NewText(row.transform, "", 24, ColAccent, TextAnchor.MiddleRight, FontStyle.Bold);
+                Stretch(tag.rectTransform, new Vector2(0.72f, 0), new Vector2(1, 1), 0, 24);
+                setupTags[i] = tag;
+            }
+
+            var start = NewButton(screen, "", ColAccent, Color.white, 46, () =>
+            {
+                PlayerPrefs.SetInt(MaskKey, enabledMask);
+                PlayerPrefs.Save();
+                StartNewGame(setupDifficulty);
+            });
+            setupStartLabel = start.GetComponentInChildren<Text>();
+            Set((RectTransform)start.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 50), new Vector2(1000, 130));
+        }
+
+        void ShowSetup(Difficulty d)
+        {
+            playing = false;
+            setupDifficulty = d;
+            HideAll();
+            setupScreen.SetActive(true);
+            RefreshSetup();
+        }
+
+        void ToggleSetupPunishment(int i)
+        {
+            enabledMask ^= 1 << i;
+            RefreshSetup();
+        }
+
+        void RefreshSetup()
+        {
+            int total = Punishments.All.Length;
+            int on = Punishments.CountEnabled(enabledMask);
+            int hints = Punishments.HintsFor(enabledMask);
+            setupTitle.text = "Castigos · " + DifficultyInfo.Name(setupDifficulty);
+            setupInfo.text = on + " de " + total + " castigos   ·   " + hints + (hints == 1 ? " pista" : " pistas");
+            for (int i = 0; i < total; i++)
+            {
+                bool enabled = Punishments.IsEnabled(enabledMask, i);
+                setupChecks[i].gameObject.SetActive(enabled);
+                setupRowBg[i].color = enabled ? ColCard : C("#E5E7EB");
+                setupLabels[i].color = enabled ? ColInk : ColMuted;
+                setupTags[i].text = Punishments.InWindow(setupDifficulty, i) ? "en este nivel" : "";
+            }
+            setupStartLabel.text = "Empezar   ·   " + hints + (hints == 1 ? " pista" : " pistas");
+        }
+
+        // =====================================================================
+        //  Pistas
+        // =====================================================================
+        void UseHint()
+        {
+            if (!playing || IsLocked || hintsLeft <= 0) return;
+
+            // Casilla elegida si está vacía o mal; si no, una vacía o errónea al azar.
+            int idx = selected;
+            if (idx < 0 || givens[idx] != 0 || (values[idx] != 0 && !IsWrong(idx)))
+            {
+                var pool = new List<int>();
+                for (int i = 0; i < 81; i++)
+                    if (givens[i] == 0 && (values[i] == 0 || IsWrong(i))) pool.Add(i);
+                if (pool.Count == 0) return;
+                idx = pool[UnityEngine.Random.Range(0, pool.Count)];
+            }
+
+            int v = HintValue(idx);
+            if (v == 0) return;
+
+            hintsLeft--;
+            bool prevNotes = notesMode;
+            notesMode = false;
+            selected = idx;
+            hintPlacing = true;
+            PressNumber(v);
+            hintPlacing = false;
+            notesMode = prevNotes;
+            RefreshBoard();
+        }
+
+        // Número correcto para la casilla 'idx'.
+        int HintValue(int idx)
+        {
+            if (!relaxed) return solution[idx];
+            // Varias soluciones: buscar una que respete pistas y tus números válidos.
+            var fixedv = new int[81];
+            for (int i = 0; i < 81; i++)
+                if (i != idx && (givens[i] != 0 || (values[i] != 0 && !IsWrong(i)))) fixedv[i] = values[i];
+            var s = SudokuPuzzle.SolveAny(fixedv);
+            if (s == null)
+            {
+                // Tus números no llevan a ninguna solución: usar solo las pistas.
+                for (int i = 0; i < 81; i++) fixedv[i] = givens[i];
+                s = SudokuPuzzle.SolveAny(fixedv);
+            }
+            return s != null ? s[idx] : solution[idx];
+        }
+
+        // =====================================================================
+        //  Navegación
+        // =====================================================================
+        void HideAll()
+        {
+            ClearStars();
+            HideToast();
+            menuScreen.SetActive(false);
+            gameScreen.SetActive(false);
+            timesScreen.SetActive(false);
+            setupScreen.SetActive(false);
+            winOverlay.SetActive(false);
+            loadingOverlay.SetActive(false);
+        }
+
+        void ShowMenu()
+        {
+            playing = false;
+            HideAll();
+            menuScreen.SetActive(true);
+
+            var saved = LoadSave();
+            continueButton.gameObject.SetActive(saved != null);
+            if (saved != null)
+                continueLabel.text = "Continuar · " + DifficultyInfo.Name((Difficulty)saved.difficulty)
+                                     + " · " + TimeStore.Format(saved.elapsed);
+        }
+
+        void ShowTimes(Difficulty tab)
+        {
+            playing = false;
+            timesTab = tab;
+            HideAll();
+            timesScreen.SetActive(true);
+            RefreshTimes();
+        }
+
+        // =====================================================================
+        //  Lógica de partida
+        // =====================================================================
+        void StartNewGame(Difficulty d)
+        {
+            StopAllCoroutines();
+            StartCoroutine(StartNewGameRoutine(d));
+        }
+
+        IEnumerator StartNewGameRoutine(Difficulty d)
+        {
+            HideAll();
+            loadingOverlay.SetActive(true);
+            yield return null;
+            yield return null; // deja pintar el cartel antes de generar
+
+            var puzzle = SudokuPuzzle.Generate(d);
+            difficulty = d;
+            Array.Copy(puzzle.Givens, givens, 81);
+            Array.Copy(puzzle.Solution, solution, 81);
+            Array.Copy(puzzle.Givens, values, 81);
+            Array.Clear(notes, 0, 81);
+            elapsed = 0;
+            mistakes = 0;
+            relaxed = false;
+            gameMask = enabledMask;
+            hintsLeft = Punishments.HintsFor(gameMask);
+            BeginPlaying();
+        }
+
+        void ContinueGame()
+        {
+            var s = LoadSave();
+            if (s == null) { ShowMenu(); return; }
+            difficulty = (Difficulty)s.difficulty;
+            Array.Copy(s.givens, givens, 81);
+            Array.Copy(s.solution, solution, 81);
+            Array.Copy(s.values, values, 81);
+            Array.Copy(s.notes, notes, 81);
+            elapsed = s.elapsed;
+            mistakes = s.mistakes;
+            relaxed = s.relaxed;
+            gameMask = s.punishMask >= 0 ? (s.punishMask & Punishments.AllMask) : Punishments.AllMask;
+            hintsLeft = s.hints >= 0 ? s.hints : Punishments.HintsFor(gameMask);
+            BeginPlaying();
+        }
+
+        void BeginPlaying()
+        {
+            selected = -1;
+            notesMode = false;
+            undoStack.Clear();
+            lastShownSecond = -1;
+            HideAll();
+            gameScreen.SetActive(true);
+            difficultyText.text = DifficultyInfo.Name(difficulty);
+            timerText.text = TimeStore.Format(elapsed);
+            playing = true;
+            lockRemaining = 0f;
+            blindRemaining = 0f;
+            boardCover.SetActive(false);
+            lettersRemaining = 0f;
+            Array.Clear(asLetter, 0, 81);
+            HideToast();
+            UpdateErrorsText();
+            RefreshBoard();
+        }
+
+        void SelectCell(int idx)
+        {
+            if (!playing) return;
+            selected = idx;
+            RefreshBoard();
+        }
+
+        void PressNumber(int n)
+        {
+            if (!playing || IsLocked || selected < 0 || givens[selected] != 0) return;
+            int i = selected;
+            var step = new List<int[]>();
+            int completedBefore = notesMode ? 0 : CompletedMask();
+            bool madeMistake = false;
+
+            if (notesMode)
+            {
+                if (values[i] != 0) return;
+                Record(step, i);
+                notes[i] ^= 1 << n;
+            }
+            else
+            {
+                Record(step, i);
+                asLetter[i] = false; // lo nuevo siempre se ve como número
+                if (values[i] == n)
+                {
+                    values[i] = 0;
+                }
+                else
+                {
+                    values[i] = n;
+                    madeMistake = IsWrong(i);
+                    notes[i] = 0;
+                    // quitar la nota n de las casillas relacionadas
+                    int r = i / 9, c = i % 9, br = r / 3 * 3, bc = c / 3 * 3;
+                    for (int k = 0; k < 81; k++)
+                    {
+                        int kr = k / 9, kc = k % 9;
+                        bool peer = kr == r || kc == c || (kr / 3 * 3 == br && kc / 3 * 3 == bc);
+                        if (peer && (notes[k] & (1 << n)) != 0)
+                        {
+                            Record(step, k);
+                            notes[k] &= ~(1 << n);
+                        }
+                    }
+                }
+            }
+            undoStack.Add(step);
+            RefreshBoard();
+            bool won = CheckWin();
+            int newly = notesMode ? 0 : (CompletedMask() & ~completedBefore);
+            if (!won && newly != 0) OnUnitsCompleted(newly);
+            if (madeMistake && !hintPlacing) RegisterMistake();
+        }
+
+        void EraseSelected()
+        {
+            if (!playing || IsLocked || selected < 0 || givens[selected] != 0) return;
+            if (values[selected] == 0 && notes[selected] == 0) return;
+            var step = new List<int[]>();
+            Record(step, selected);
+            values[selected] = 0;
+            notes[selected] = 0;
+            asLetter[selected] = false;
+            undoStack.Add(step);
+            RefreshBoard();
+        }
+
+        void ToggleNotes()
+        {
+            notesMode = !notesMode;
+            RefreshBoard();
+        }
+
+        void Undo()
+        {
+            if (!playing || IsLocked || undoStack.Count == 0) return;
+            var step = undoStack[undoStack.Count - 1];
+            undoStack.RemoveAt(undoStack.Count - 1);
+            for (int k = step.Count - 1; k >= 0; k--)
+            {
+                var ch = step[k];
+                values[ch[0]] = ch[1];
+                notes[ch[0]] = ch[2];
+            }
+            RefreshBoard();
+        }
+
+        void Record(List<int[]> step, int idx)
+        {
+            step.Add(new[] { idx, values[idx], notes[idx] });
+        }
+
+        bool CheckWin()
+        {
+            for (int i = 0; i < 81; i++)
+                if (values[i] == 0 || IsWrong(i)) return false;
+
+            playing = false;
+            ClearSave();
+
+            float t = elapsed;
+            var before = TimeStore.Load(difficulty);
+            int rank = 1;
+            foreach (var r in before) if (r.seconds <= t) rank++;
+            bool best = TimeStore.Add(difficulty, t);
+
+            timerText.text = TimeStore.Format(t);
+            winTime.text = TimeStore.Format(t);
+            winTitle.text = best ? "¡Nuevo récord!" : "¡Completado!";
+            winInfo.text = DifficultyInfo.Name(difficulty) + "\nPuesto #" + rank + " de " + (before.Count + 1)
+                           + "\nErrores: " + mistakes;
+            winOverlay.SetActive(true);
+            PlaySound(fanfareClip);
+            StartStarShower();
+            return true;
+        }
+
+        // =====================================================================
+        //  Pintado del tablero
+        // =====================================================================
+        void RefreshBoard()
+        {
+            int selVal = selected >= 0 ? values[selected] : 0;
+            int sr = selected >= 0 ? selected / 9 : -1;
+            int sc = selected >= 0 ? selected % 9 : -1;
+
+            int[] counts = new int[10];
+
+            for (int i = 0; i < 81; i++)
+            {
+                var cv = cells[i];
+                int r = i / 9, c = i % 9;
+                int v = values[i];
+                bool given = givens[i] != 0;
+                bool wrong = IsWrong(i);
+                if (v != 0 && !wrong) counts[v]++;
+
+                Color bg = ColCell;
+                if (selected >= 0)
+                {
+                    bool related = r == sr || c == sc || (r / 3 == sr / 3 && c / 3 == sc / 3);
+                    if (related) bg = ColRelated;
+                    if (selVal != 0 && v == selVal) bg = ColSame;
+                    if (i == selected) bg = ColSelected;
+                }
+                if (wrong && i != selected) bg = ColWrongBg;
+                if (Time.unscaledTime < flashUntil[i]) bg = ColFlash;
+                cv.bg.color = bg;
+
+                cv.value.text = v == 0 ? ""
+                    : (asLetter[i] && !given) ? ((char)('A' + v - 1)).ToString()
+                    : v.ToString();
+                cv.value.color = wrong ? ColWrong : (given ? ColInk : ColUser);
+                cv.value.fontStyle = given ? FontStyle.Bold : FontStyle.Normal;
+
+                RefreshNotes(cv, v == 0 ? notes[i] : 0);
+            }
+
+            for (int n = 1; n <= 9; n++)
+            {
+                bool done = counts[n] >= 9;
+                numButtons[n].interactable = !done && !IsLocked;
+            }
+
+            notesLabel.text = notesMode ? "Notas: SÍ" : "Notas: NO";
+            notesButton.GetComponent<Image>().color = notesMode ? ColAccent : ColCard;
+            notesLabel.color = notesMode ? Color.white : ColAccentDark;
+            undoButton.interactable = undoStack.Count > 0 && !IsLocked;
+            hintLabel.text = "Pista (" + hintsLeft + ")";
+            hintButton.interactable = hintsLeft > 0 && !IsLocked;
+        }
+
+        void RefreshNotes(CellView cv, int mask)
+        {
+            if (mask == 0 && cv.notes == null) return;
+            if (cv.notes == null)
+            {
+                cv.notes = new Text[10];
+                float s = CellSize / 3f;
+                for (int n = 1; n <= 9; n++)
+                {
+                    var t = NewText(cv.rect, n.ToString(), 26, ColMuted);
+                    int col = (n - 1) % 3, row = (n - 1) / 3;
+                    Set(t.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(col * s, -row * s), new Vector2(s, s));
+                    cv.notes[n] = t;
+                }
+            }
+            for (int n = 1; n <= 9; n++)
+                cv.notes[n].gameObject.SetActive((mask & (1 << n)) != 0);
+        }
+
+        // =====================================================================
+        //  Errores y castigos (1 castigo por cada error)
+        // =====================================================================
+        void RegisterMistake()
+        {
+            mistakes++;
+            UpdateErrorsText();
+            // 1 castigo por cada error, solo entre los castigos elegidos para esta partida
+            var p = Punishments.Pick(difficulty, gameMask);
+            if (p != null) ApplyPunishment(p);
+            else ShowToast("¡Error! (castigos desactivados)", 2.5f, C("#E08A00"));
+        }
+
+        void UpdateErrorsText()
+        {
+            string s = "Errores: " + mistakes + "   ·   cada error = castigo";
+            if (lettersRemaining > 0f)
+            {
+                lastLettersSecond = Mathf.CeilToInt(lettersRemaining);
+                s += "   ·   letras " + lastLettersSecond + " s";
+            }
+            errorsText.text = s;
+        }
+
+        void EndLetters()
+        {
+            lettersRemaining = 0f;
+            Array.Clear(asLetter, 0, 81);
+            UpdateErrorsText();
+            RefreshBoard();
+        }
+
+        void ApplyPunishment(Punishment p)
+        {
+            string msg = "¡Castigo! " + p.Title;
+            switch (p.Kind)
+            {
+                case PunishmentKind.AddTime:
+                    elapsed += p.Amount;
+                    timerText.text = TimeStore.Format(elapsed);
+                    lastShownSecond = -1;
+                    break;
+
+                case PunishmentKind.RemoveGivens:
+                {
+                    var pool = new List<int>();
+                    for (int i = 0; i < 81; i++) if (givens[i] != 0) pool.Add(i);
+                    for (int k = pool.Count - 1; k > 0; k--)
+                    {
+                        int j = UnityEngine.Random.Range(0, k + 1);
+                        int tmp = pool[k]; pool[k] = pool[j]; pool[j] = tmp;
+                    }
+                    int removed = 0;
+
+                    // 1ª pasada: primero se quitan pistas que mantienen la solución única.
+                    if (!relaxed)
+                    {
+                        for (int k = 0; k < pool.Count && removed < p.Amount; )
+                        {
+                            int idx = pool[k];
+                            givens[idx] = 0;
+                            if (SudokuPuzzle.HasUniqueSolution(givens))
+                            {
+                                ClearCell(idx);
+                                pool.RemoveAt(k);
+                                removed++;
+                            }
+                            else
+                            {
+                                givens[idx] = solution[idx];
+                                k++;
+                            }
+                        }
+                    }
+
+                    // 2ª pasada: si faltan, se quitan igual. El sudoku pasa a tener varias
+                    // soluciones y se juzga por conflictos (modo "relajado").
+                    while (removed < p.Amount && pool.Count > 0)
+                    {
+                        int idx = pool[pool.Count - 1];
+                        pool.RemoveAt(pool.Count - 1);
+                        givens[idx] = 0;
+                        ClearCell(idx);
+                        removed++;
+                        relaxed = true;
+                    }
+                    if (removed == 0)
+                    {
+                        elapsed += p.Seconds;
+                        lastShownSecond = -1;
+                        msg = "¡Castigo! +" + Mathf.RoundToInt(p.Seconds) + " segundos al tiempo";
+                    }
+                    else
+                    {
+                        msg = removed == 1 ? "¡Castigo! Se borra 1 número original"
+                                           : "¡Castigo! Se borran " + removed + " números originales";
+                    }
+                    break;
+                }
+
+                case PunishmentKind.LockInput:
+                    lockRemaining = p.Amount;
+                    msg = "¡Castigo! Teclado bloqueado: " + p.Amount + " s";
+                    break;
+
+                case PunishmentKind.Letters:
+                {
+                    int count = 0;
+                    for (int i = 0; i < 81; i++)
+                    {
+                        bool mine = givens[i] == 0 && values[i] != 0;
+                        asLetter[i] = mine;
+                        if (mine) count++;
+                    }
+                    if (count == 0)
+                    {
+                        elapsed += 20;
+                        lastShownSecond = -1;
+                        msg = "¡Castigo! +20 segundos al tiempo";
+                        break;
+                    }
+                    lettersRemaining = p.Seconds;
+                    lastLettersSecond = -1;
+                    UpdateErrorsText();
+                    msg = "¡Castigo! Tus números son letras (A=1 … I=9)";
+                    break;
+                }
+
+                case PunishmentKind.ClearNotes:
+                    Array.Clear(notes, 0, 81);
+                    undoStack.Clear();
+                    break;
+
+                case PunishmentKind.RemoveNumbers:
+                {
+                    int count = RemoveCorrectNumbers(p.Amount);
+                    if (count == 0)
+                    {
+                        // Nada que borrar: se compensa con tiempo extra
+                        elapsed += 20;
+                        lastShownSecond = -1;
+                        msg = "¡Castigo! +20 segundos al tiempo";
+                        break;
+                    }
+                    msg = "¡Castigo! Se borran " + count + " de tus números";
+                    break;
+                }
+
+                case PunishmentKind.BlindRemove:
+                {
+                    // Se tapa el tablero, se borran los números sin que se vea cuáles
+                    // y al acabar el tiempo se vuelve a mostrar.
+                    int count = RemoveCorrectNumbers(p.Amount);
+                    if (count == 0)
+                    {
+                        elapsed += 20;
+                        lastShownSecond = -1;
+                        msg = "¡Castigo! +20 segundos al tiempo";
+                        break;
+                    }
+                    blindRemoved = count;
+                    blindRemaining = p.Seconds;
+                    boardCover.SetActive(true);
+                    SetBlindText();
+                    ShowToast(toastText.text, p.Seconds + 1f, ColToastPunish);
+                    RefreshBoard();
+                    return;
+                }
+
+                case PunishmentKind.NewPuzzle:
+                {
+                    // Números que puso el jugador (bien o mal): se intentan conservar todos;
+                    // si no encajan en ningún sudoku, se conservan solo los correctos.
+                    var keep = new int[81];
+                    for (int i = 0; i < 81; i++)
+                        if (givens[i] == 0 && values[i] != 0) keep[i] = values[i];
+                    var np = SudokuPuzzle.GenerateAround(difficulty, keep);
+                    if (np == null)
+                    {
+                        for (int i = 0; i < 81; i++)
+                            if (keep[i] != 0 && IsWrong(i)) keep[i] = 0;
+                        np = SudokuPuzzle.GenerateAround(difficulty, keep);
+                    }
+                    if (np == null)
+                    {
+                        elapsed += 60;
+                        lastShownSecond = -1;
+                        msg = "¡Castigo! +60 segundos al tiempo";
+                        break;
+                    }
+                    Array.Copy(np.Givens, givens, 81);
+                    Array.Copy(np.Solution, solution, 81);
+                    relaxed = false; // el sudoku nuevo vuelve a tener solución única
+                    for (int i = 0; i < 81; i++) values[i] = givens[i] != 0 ? givens[i] : keep[i];
+                    Array.Clear(notes, 0, 81);
+                    undoStack.Clear();
+                    selected = -1;
+                    ShowToast("¡Castigo! Sudoku nuevo con tus números", 3.5f, ColToastPunish);
+                    RefreshBoard();
+                    CheckWin(); // por si tus números ya completan el sudoku nuevo
+                    return;
+                }
+
+                case PunishmentKind.ResetBoard:
+                    Array.Copy(givens, values, 81);
+                    Array.Clear(notes, 0, 81);
+                    undoStack.Clear();
+                    break;
+            }
+
+            ShowToast(msg, 3.5f, ColToastPunish);
+            RefreshBoard();
+        }
+
+        void ClearCell(int idx)
+        {
+            values[idx] = 0;
+            notes[idx] = 0;
+            asLetter[idx] = false;
+        }
+
+        // ¿El número de la casilla i (puesto por el jugador) es un error?
+        //  - Modo normal (solución única): error si no coincide con la solución.
+        //  - Modo relajado (se borraron pistas imprescindibles y hay varias soluciones):
+        //    error solo si repite número en su fila, columna o caja.
+        bool IsWrong(int i)
+        {
+            if (values[i] == 0 || givens[i] != 0) return false;
+            return relaxed ? Conflicts(i) : values[i] != solution[i];
+        }
+
+        bool Conflicts(int i)
+        {
+            int v = values[i];
+            if (v == 0) return false;
+            int r = i / 9, c = i % 9, br = r / 3 * 3, bc = c / 3 * 3;
+            for (int k = 0; k < 81; k++)
+            {
+                if (k == i || values[k] != v) continue;
+                int kr = k / 9, kc = k % 9;
+                if (kr == r || kc == c || (kr / 3 * 3 == br && kc / 3 * 3 == bc)) return true;
+            }
+            return false;
+        }
+
+        // Borra hasta 'amount' números que el jugador había puesto bien. Devuelve cuántos borró.
+        int RemoveCorrectNumbers(int amount)
+        {
+            var pool = new List<int>();
+            for (int i = 0; i < 81; i++)
+                if (givens[i] == 0 && values[i] != 0 && !IsWrong(i)) pool.Add(i);
+            int count = Mathf.Min(amount, pool.Count);
+            for (int k = 0; k < count; k++)
+            {
+                int j = UnityEngine.Random.Range(0, pool.Count);
+                values[pool[j]] = 0;
+                notes[pool[j]] = 0;
+                pool.RemoveAt(j);
+            }
+            if (count > 0) undoStack.Clear();
+            return count;
+        }
+
+        void SetBlindText()
+        {
+            int s = Mathf.CeilToInt(blindRemaining);
+            boardCoverText.text = "Tablero oculto\n" + s;
+            toastText.text = "¡Castigo! Tablero oculto: " + s + " s";
+        }
+
+        void EndBlind()
+        {
+            blindRemaining = 0f;
+            boardCover.SetActive(false);
+            RefreshBoard();
+            ShowToast("¡Castigo! Se borraron " + blindRemoved + " de tus números", 3.5f, ColToastPunish);
+        }
+
+        void ShowToast(string text, float seconds, Color color)
+        {
+            toastText.text = text;
+            toastImage.color = color;
+            toastImage.gameObject.SetActive(true);
+            toastUntil = Time.unscaledTime + seconds;
+        }
+
+        void HideToast()
+        {
+            if (toastImage != null) toastImage.gameObject.SetActive(false);
+        }
+
+        // =====================================================================
+        //  Líneas / bloques completados, sonido y estrellas
+        // =====================================================================
+        // Unidades: 0-8 filas, 9-17 columnas, 18-26 cajas.
+        static int UnitCell(int u, int k)
+        {
+            if (u < 9) return u * 9 + k;
+            if (u < 18) return k * 9 + (u - 9);
+            int b = u - 18;
+            return (b / 3 * 3 + k / 3) * 9 + (b % 3 * 3 + k % 3);
+        }
+
+        // Bit u activo = la unidad u está completa y correcta.
+        int CompletedMask()
+        {
+            int mask = 0;
+            for (int u = 0; u < 27; u++)
+            {
+                bool ok = true;
+                for (int k = 0; k < 9 && ok; k++)
+                {
+                    int idx = UnitCell(u, k);
+                    if (values[idx] == 0 || IsWrong(idx)) ok = false;
+                }
+                if (ok) mask |= 1 << u;
+            }
+            return mask;
+        }
+
+        void OnUnitsCompleted(int mask)
+        {
+            PlaySound(chimeClip);
+            float until = Time.unscaledTime + 0.6f;
+            for (int u = 0; u < 27; u++)
+            {
+                if ((mask & (1 << u)) == 0) continue;
+                for (int k = 0; k < 9; k++) flashUntil[UnitCell(u, k)] = until;
+            }
+            flashing = true;
+            flashEnd = until;
+            RefreshBoard();
+        }
+
+        void PlaySound(AudioClip clip)
+        {
+            if (clip != null && audioSrc != null) audioSrc.PlayOneShot(clip, 0.9f);
+        }
+
+        void BuildAudio()
+        {
+            audioSrc = gameObject.AddComponent<AudioSource>();
+            audioSrc.playOnAwake = false;
+            audioSrc.spatialBlend = 0f;
+            // Campanita ascendente (Do-Mi-Sol agudos)
+            chimeClip = Synth(new[] { 1046.5f, 1318.5f, 1568f }, new[] { 0f, 0.08f, 0.16f }, 1.0f);
+            // Fanfarria de victoria: arpegio + acorde final
+            fanfareClip = Synth(new[] { 523.25f, 659.25f, 783.99f, 1046.5f, 1046.5f, 1318.5f, 1568f },
+                                new[] { 0f, 0.12f, 0.24f, 0.36f, 0.6f, 0.6f, 0.6f }, 2.4f);
+        }
+
+        // Sintetiza notas con decaimiento (tipo campana) en un AudioClip mono.
+        static AudioClip Synth(float[] freqs, float[] starts, float length)
+        {
+            const int rate = 44100;
+            int n = (int)(rate * length);
+            var data = new float[n];
+            for (int k = 0; k < freqs.Length; k++)
+            {
+                int s0 = (int)(starts[k] * rate);
+                float f = freqs[k];
+                for (int s = s0; s < n; s++)
+                {
+                    float t = (s - s0) / (float)rate;
+                    float env = Mathf.Exp(-t * 4f) * Mathf.Min(1f, t * 300f);
+                    if (env < 0.0005f) break;
+                    float ph = 2f * Mathf.PI * f * t;
+                    data[s] += (Mathf.Sin(ph) + 0.35f * Mathf.Sin(2f * ph) + 0.12f * Mathf.Sin(3f * ph)) * env * 0.22f;
+                }
+            }
+            for (int i = 0; i < n; i++) data[i] = Mathf.Clamp(data[i], -1f, 1f);
+            var clip = AudioClip.Create("synth", n, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        // ---------- Lluvia de estrellas ----------
+        void BuildStars()
+        {
+            starSprite = MakeStarSprite();
+            starRoot = NewRect("Stars", safeRoot);
+            Stretch(starRoot);
+            for (int i = 0; i < 70; i++)
+            {
+                var img = NewImage("Star", starRoot, Color.white);
+                img.sprite = starSprite;
+                img.raycastTarget = false;
+                Set(img.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60, 60));
+                img.gameObject.SetActive(false);
+                stars.Add(new Star { rt = img.rectTransform, img = img, done = true });
+            }
+        }
+
+        void StartStarShower()
+        {
+            float w = starRoot.rect.width, h = starRoot.rect.height;
+            foreach (var s in stars)
+            {
+                s.size = UnityEngine.Random.Range(36f, 90f);
+                s.x = UnityEngine.Random.Range(-w / 2f, w / 2f);
+                s.y = h / 2f + s.size;
+                s.speed = UnityEngine.Random.Range(350f, 800f);
+                s.rot = UnityEngine.Random.Range(0f, 360f);
+                s.rotSpeed = UnityEngine.Random.Range(-180f, 180f);
+                s.delay = UnityEngine.Random.Range(0.05f, 3.5f);
+                s.sway = UnityEngine.Random.Range(20f, 70f);
+                s.phase = UnityEngine.Random.Range(0f, 6.28f);
+                s.rt.sizeDelta = new Vector2(s.size, s.size);
+                s.img.color = C(StarColors[UnityEngine.Random.Range(0, StarColors.Length)]);
+                s.img.gameObject.SetActive(false);
+                s.done = false;
+            }
+            starsActive = true;
+        }
+
+        void UpdateStars()
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float h = starRoot.rect.height;
+            bool any = false;
+            foreach (var s in stars)
+            {
+                if (s.done) continue;
+                any = true;
+                if (s.delay > 0f)
+                {
+                    s.delay -= dt;
+                    if (s.delay > 0f) continue;
+                    s.img.gameObject.SetActive(true);
+                }
+                s.y -= s.speed * dt;
+                s.rot += s.rotSpeed * dt;
+                s.phase += dt * 2f;
+                s.rt.anchoredPosition = new Vector2(s.x + Mathf.Sin(s.phase) * s.sway, s.y);
+                s.rt.localRotation = Quaternion.Euler(0, 0, s.rot);
+                if (s.y < -h / 2f - s.size)
+                {
+                    s.done = true;
+                    s.img.gameObject.SetActive(false);
+                }
+            }
+            if (!any) starsActive = false;
+        }
+
+        void ClearStars()
+        {
+            starsActive = false;
+            foreach (var s in stars)
+            {
+                s.done = true;
+                s.img.gameObject.SetActive(false);
+            }
+        }
+
+        // Estrella de 5 puntas dibujada por código (blanca, se tiñe con Image.color).
+        static Sprite MakeStarSprite()
+        {
+            const int N = 128;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            var poly = new Vector2[10];
+            for (int i = 0; i < 10; i++)
+            {
+                float a = Mathf.PI / 2f + i * Mathf.PI / 5f;
+                float r = (i % 2 == 0) ? 0.48f : 0.2f;
+                poly[i] = new Vector2(0.5f + Mathf.Cos(a) * r, 0.5f + Mathf.Sin(a) * r);
+            }
+            var px = new Color32[N * N];
+            for (int y = 0; y < N; y++)
+            {
+                for (int x = 0; x < N; x++)
+                {
+                    int cov = 0;
+                    for (int sy = 0; sy < 3; sy++)
+                        for (int sx = 0; sx < 3; sx++)
+                        {
+                            var p = new Vector2((x + (sx + 0.5f) / 3f) / N, (y + (sy + 0.5f) / 3f) / N);
+                            if (InPoly(poly, p)) cov++;
+                        }
+                    px[y * N + x] = new Color32(255, 255, 255, (byte)(cov * 255 / 9));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        static bool InPoly(Vector2[] p, Vector2 pt)
+        {
+            bool inside = false;
+            for (int i = 0, j = p.Length - 1; i < p.Length; j = i++)
+            {
+                if ((p[i].y > pt.y) != (p[j].y > pt.y) &&
+                    pt.x < (p[j].x - p[i].x) * (pt.y - p[i].y) / (p[j].y - p[i].y) + p[i].x)
+                    inside = !inside;
+            }
+            return inside;
+        }
+
+        // =====================================================================
+        //  Guardado de la partida en curso
+        // =====================================================================
+        void SaveIfPlaying()
+        {
+            if (!playing) return;
+            var s = new SavedGame
+            {
+                difficulty = (int)difficulty,
+                givens = givens, solution = solution, values = values, notes = notes,
+                elapsed = elapsed,
+                mistakes = mistakes,
+                relaxed = relaxed,
+                punishMask = gameMask,
+                hints = hintsLeft
+            };
+            PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(s));
+            PlayerPrefs.Save();
+        }
+
+        static SavedGame LoadSave()
+        {
+            string json = PlayerPrefs.GetString(SaveKey, "");
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                var s = JsonUtility.FromJson<SavedGame>(json);
+                if (s == null || s.givens == null || s.givens.Length != 81 || s.solution == null || s.solution.Length != 81
+                    || s.values == null || s.values.Length != 81 || s.notes == null || s.notes.Length != 81
+                    || s.difficulty < 0 || s.difficulty >= DifficultyInfo.Count) return null;
+                return s;
+            }
+            catch (Exception) { return null; }
+        }
+
+        static void ClearSave()
+        {
+            PlayerPrefs.DeleteKey(SaveKey);
+            PlayerPrefs.Save();
+        }
+
+        // =====================================================================
+        //  Helpers de UI
+        // =====================================================================
+        static RectTransform NewRect(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            return rt;
+        }
+
+        static void Stretch(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+
+        static void Stretch(RectTransform rt, Vector2 aMin, Vector2 aMax, float left, float right)
+        {
+            rt.anchorMin = aMin; rt.anchorMax = aMax;
+            rt.offsetMin = new Vector2(left, 0); rt.offsetMax = new Vector2(-right, 0);
+        }
+
+        static void Set(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = anchor;
+            rt.pivot = pivot;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+        }
+
+        static void Fixed(GameObject go, float height)
+        {
+            var le = go.GetComponent<LayoutElement>();
+            if (le == null) le = go.AddComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
+        }
+
+        static Image NewImage(string name, Transform parent, Color color)
+        {
+            var rt = NewRect(name, parent);
+            var img = rt.gameObject.AddComponent<Image>();
+            img.color = color;
+            return img;
+        }
+
+        Text NewText(Transform parent, string s, int size, Color color,
+                     TextAnchor anchor = TextAnchor.MiddleCenter, FontStyle style = FontStyle.Normal)
+        {
+            var rt = NewRect("Text", parent);
+            Stretch(rt);
+            var t = rt.gameObject.AddComponent<Text>();
+            t.font = font;
+            t.text = s;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = anchor;
+            t.fontStyle = style;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            return t;
+        }
+
+        Button NewButton(Transform parent, string label, Color bg, Color fg, int fontSize, UnityAction onClick)
+        {
+            var img = NewImage("Button", parent, bg);
+            var btn = img.gameObject.AddComponent<Button>();
+            btn.targetGraphic = img;
+            var cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = Color.white;
+            cb.selectedColor = Color.white;
+            cb.pressedColor = new Color(0.78f, 0.78f, 0.78f, 1f);
+            cb.disabledColor = new Color(0.75f, 0.75f, 0.75f, 0.5f);
+            btn.colors = cb;
+            btn.onClick.AddListener(onClick);
+            NewText(img.transform, label, fontSize, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            return btn;
+        }
+    }
+}
