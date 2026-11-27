@@ -35,6 +35,7 @@ namespace VSDoku
                 Related = ThemePalette.C("#EEF0FF"), Same = ThemePalette.C("#DDE2FF"), Selected = ThemePalette.C("#C7D0FF"),
                 WrongBg = ThemePalette.C("#FDE2E2"), Wrong = ThemePalette.C("#D12F2F"), User = accent,
                 KeypadDigit = accent, Toast = danger, ToastText = Color.white,
+                Select = accent, Continue = ThemePalette.C("#16A34A"), Chip = ThemePalette.C("#E3E7FF"),
             };
         }
     }

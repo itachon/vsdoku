@@ -37,18 +37,30 @@ public class ThemesTests
 
     [Test] public void SetPersists()
     {
-        Assert.IsTrue(Themes.Set("clasico"));
-        Assert.AreEqual("clasico", PlayerPrefs.GetString(Themes.PrefKey));
-        Assert.AreEqual("clasico", Themes.Current.Id);
+        Assert.IsTrue(Themes.Set("halloween"));
+        Assert.AreEqual("halloween", PlayerPrefs.GetString(Themes.PrefKey));
+        Themes.Reload();
+        Assert.AreEqual("halloween", Themes.Current.Id);
     }
 
     [Test] public void ComingSoonNotSelectable()
     {
-        var before = Themes.Current.Id;
+        Themes.Set("halloween");
         Assert.IsFalse(Themes.Set("playa"));
-        Assert.AreEqual(before, Themes.Current.Id);
+        Assert.AreEqual("halloween", Themes.Current.Id);
+        Assert.AreEqual("halloween", PlayerPrefs.GetString(Themes.PrefKey));
     }
 
     [Test] public void AllHasExpectedOrder()
-        => CollectionAssert.AreEqual(new[] { "clasico", "playa", "parque" }, Themes.All.Select(t => t.Id).ToArray());
+        => CollectionAssert.AreEqual(new[] { "clasico", "halloween", "playa", "parque" }, Themes.All.Select(t => t.Id).ToArray());
+
+    [Test] public void HalloweenSelectable() => Assert.IsTrue(Themes.Set("halloween"));
+
+    [Test] public void HalloweenFontHasDigitsAndLetters()
+    {
+        var f = Themes.All[1].Digits;
+        Assert.IsNotNull(f);
+        Assert.AreEqual("Creepster-Regular", f.name);
+        foreach (char c in "0123456789ABCDEFGHI") Assert.IsTrue(f.HasCharacter(c), "falta " + c);
+    }
 }

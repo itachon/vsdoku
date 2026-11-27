@@ -16,6 +16,7 @@ namespace VSDoku
         public static IReadOnlyList<Theme> All { get; } = new Theme[]
         {
             new ClassicTheme(),
+            new HalloweenTheme(),
             new ComingSoonTheme("playa", "Playa"),
             new ComingSoonTheme("parque", "Parque"),
         };

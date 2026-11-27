@@ -7,7 +7,10 @@ namespace VSDoku
     public class ThemePalette
     {
         public Color Bg, Ink, Muted, Accent, AccentDark, Border, Card, Good, Danger, DangerText, Label,
-                     GridThick, GridThin, Cell, Related, Same, Selected, WrongBg, Wrong, User, KeypadDigit, Toast, ToastText;
+                     GridThick, GridThin, Cell, Related, Same, Selected, WrongBg, Wrong, User, KeypadDigit, Toast, ToastText,
+                     Select,    // borde y ✓ de la tarjeta elegida en el menú (y el reloj de tiempos)
+                     Continue,  // botón «Continuar»
+                     Chip;      // fondo de las etiquetas pequeñas («en este nivel»)
 
         public static Color C(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
     }

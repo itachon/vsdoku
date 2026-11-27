@@ -91,6 +91,7 @@ namespace VSDoku
         Text hintLabel;
 
         // Menú
+        RectTransform menuBox;
         Button continueButton;
         Text continueLabel;
 
@@ -175,6 +176,16 @@ namespace VSDoku
             Screen.orientation = ScreenOrientation.Portrait;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
+            BuildEventSystem();
+            BuildAudio();
+            enabledMask = PlayerPrefs.GetInt(MaskKey, Punishments.AllMask) & Punishments.AllMask;
+            BuildUI();
+            ShowMenu();
+        }
+
+        // Todo lo que depende del tema; RebuildUI lo repite al cambiar de tema.
+        void BuildUI()
+        {
             var cam = Camera.main;
             if (cam != null)
             {
@@ -182,19 +193,46 @@ namespace VSDoku
                 cam.backgroundColor = ColBg;
             }
 
-            BuildEventSystem();
             BuildCanvas();
             BuildMenu();
             BuildGame();
             BuildTimes();
-            enabledMask = PlayerPrefs.GetInt(MaskKey, Punishments.AllMask) & Punishments.AllMask;
             BuildSetup();
             BuildWinOverlay();
             BuildStars();
             BuildLightning();
             BuildLoading();
-            BuildAudio();
+        }
+
+        /// <summary>Destruye y vuelve a construir toda la interfaz con el tema actual y vuelve al menú.</summary>
+        void RebuildUI()
+        {
+            StopAllCoroutines();
+            Destroy(canvas.gameObject);
+            menuBox = null;
+            // Nada de la UI vieja debe quedar referenciado.
+            Array.Clear(cells, 0, cells.Length);
+            Array.Clear(numButtons, 0, numButtons.Length);
+            Array.Clear(tabFills, 0, tabFills.Length);
+            Array.Clear(tabButtons, 0, tabButtons.Length);
+            Array.Clear(setupChecks, 0, setupChecks.Length);
+            Array.Clear(setupRowBg, 0, setupRowBg.Length);
+            Array.Clear(setupLabels, 0, setupLabels.Length);
+            Array.Clear(setupTags, 0, setupTags.Length);
+            Array.Clear(flashUntil, 0, flashUntil.Length);
+            stars.Clear();
+            variantBorders.Clear(); variantFills.Clear(); variantChecks.Clear();
+            struck.Clear();
+            starsActive = flashing = fxPlaying = false;
+            BuildUI();
             ShowMenu();
+        }
+
+        // Solo se llama desde el menú (las tarjetas de tema viven ahí).
+        void SelectTheme(Theme t)
+        {
+            if (t == Themes.Current || !Themes.Set(t.Id)) return;
+            RebuildUI();
         }
 
         void Update()
@@ -288,6 +326,16 @@ namespace VSDoku
             safeRoot.anchorMin = new Vector2(sa.xMin / Screen.width, sa.yMin / Screen.height);
             safeRoot.anchorMax = new Vector2(sa.xMax / Screen.width, sa.yMax / Screen.height);
             safeRoot.offsetMin = safeRoot.offsetMax = Vector2.zero;
+            FitMenu();
+        }
+
+        // Si el menú no cabe en pantallas bajas (16:9), se encoge entero en vez de salirse.
+        void FitMenu()
+        {
+            if (menuBox == null) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(menuBox);
+            float avail = safeRoot.rect.height - 40f;
+            menuBox.localScale = Vector3.one * Mathf.Min(1f, avail / Mathf.Max(1f, menuBox.rect.height));
         }
 
         RectTransform NewScreen(string name)
@@ -370,7 +418,7 @@ namespace VSDoku
             var screen = NewScreen("Menu");
             menuScreen = screen.gameObject;
 
-            var box = NewRect("Box", screen);
+            var box = menuBox = NewRect("Box", screen);
             Set(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(956, 0));
             var vl = box.gameObject.AddComponent<VerticalLayoutGroup>();
             vl.spacing = 14 * U;
@@ -392,14 +440,16 @@ namespace VSDoku
             Set((RectTransform)timesBtn.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(48 * U, 48 * U));
             // reloj dibujado con barras (el glifo ⏱ no está en las fuentes)
             var clock = timesFill.transform;
-            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, -3), new Vector2(61, 61), ColAccent, 30.5f);
+            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, -3), new Vector2(61, 61), Pal.Select, 30.5f);
             Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, -3), new Vector2(47, 47), ColCard, 23.5f);
-            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, 33), new Vector2(22, 6), ColAccent, 3f);
-            Bar(clock, new Vector2(0.5f, 0f), new Vector2(0, -3), new Vector2(6, 20), ColAccent, 3f);
-            Bar(clock, new Vector2(0f, 0.5f), new Vector2(0, -3), new Vector2(16, 6), ColAccent, 3f);
+            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, 33), new Vector2(22, 6), Pal.Select, 3f);
+            Bar(clock, new Vector2(0.5f, 0f), new Vector2(0, -3), new Vector2(6, 20), Pal.Select, 3f);
+            Bar(clock, new Vector2(0f, 0.5f), new Vector2(0, -3), new Vector2(16, 6), Pal.Select, 3f);
+
+            BuildThemeRow(box);
 
             // Continuar
-            continueButton = NewButton(box, "", ColGood, Color.white, 38, ContinueGame);
+            continueButton = NewButton(box, "", Pal.Continue, Color.white, 38, ContinueGame);
             continueLabel = continueButton.GetComponentInChildren<Text>();
             continueLabel.font = UiKit.Body;
             continueLabel.alignment = TextAnchor.MiddleRight;
@@ -438,7 +488,7 @@ namespace VSDoku
 
                 if (v.Enabled)
                 {
-                    var chk = NewImage("Check", fill.transform, ColAccent);
+                    var chk = NewImage("Check", fill.transform, Pal.Select);
                     chk.raycastTarget = false;
                     UiKit.Round(chk, 10 * U);
                     Set(chk.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-6 * U, -6 * U), new Vector2(20 * U, 20 * U));
@@ -485,6 +535,66 @@ namespace VSDoku
             }
         }
 
+        // Colores propios de cada tarjeta de tema (relleno, texto), como los pasteles de las variantes.
+        static readonly Dictionary<string, (string fill, string ink)> ThemeCard = new Dictionary<string, (string fill, string ink)>
+        {
+            { "clasico", ("#FFFFFF", "#1B1F3B") }, { "halloween", ("#FFE1C7", "#9A3412") },
+            { "playa", ("#DFF1FB", "#075985") }, { "parque", ("#FCE7F3", "#9D174D") },
+        };
+
+        // Fila «TEMA»: una tarjeta por tema; tocar otro disponible cambia el tema y reconstruye la UI.
+        void BuildThemeRow(Transform box)
+        {
+            SectionLabel(box, "TEMA");
+            var row = NewRect("Themes", box);
+            Fixed(row.gameObject, 70 * U);
+            var gl = row.gameObject.AddComponent<GridLayoutGroup>();
+            int n = Themes.All.Count;
+            gl.cellSize = new Vector2((956 - (n - 1) * 8 * U) / n, 70 * U);
+            gl.spacing = new Vector2(8 * U, 0);
+            gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            gl.constraintCount = n;
+            foreach (var t in Themes.All)
+            {
+                var theme = t;
+                Color cFill = ColCard, cInk = ColInk;
+                if (ThemeCard.TryGetValue(t.Id, out var tc)) { cFill = C(tc.fill); cInk = C(tc.ink); }
+                bool sel = t == Themes.Current;
+                Image fill;
+                var btn = BorderedButton(row, sel ? Pal.Select : Color.Lerp(cFill, cInk, 0.15f), cFill, (sel ? 2.5f : 1f) * U, 16 * U,
+                                         () => SelectTheme(theme), out fill);
+
+                var icon = NewImage("Icon", fill.transform, Color.white);
+                icon.sprite = Resources.Load<Sprite>("Themes/" + t.Id + "/Icons/theme");
+                if (icon.sprite == null) icon.sprite = UiKit.Icon("theme-" + t.Id);
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                Set(icon.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 9.5f * U), new Vector2(29 * U, 29 * U));
+                var name = NewText(fill.transform, t.Name, 33, cInk, TextAnchor.MiddleCenter, FontStyle.Normal, sel ? UiKit.Bold : UiKit.SemiBold);
+                Set(name.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -16 * U), new Vector2(220, 45));
+
+                if (sel)
+                {
+                    var chk = NewImage("Check", fill.transform, Pal.Select);
+                    chk.raycastTarget = false;
+                    UiKit.Round(chk, 8 * U);
+                    Set(chk.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4 * U, -4 * U), new Vector2(16 * U, 16 * U));
+                    NewText(chk.transform, "✓", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); // Inter tiene ✓
+                }
+                if (!t.Available)
+                {
+                    var chip = NewImage("Pronto", fill.transform, Color.white);
+                    chip.raycastTarget = false;
+                    UiKit.Round(chip, 5 * U);
+                    Set(chip.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4 * U, -4 * U), new Vector2(105, 32));
+                    NewText(chip.transform, "PRONTO", 22, cInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                    btn.interactable = false;
+                    btn.transition = Selectable.Transition.None;
+                    btn.gameObject.AddComponent<CanvasGroup>().alpha = 0.5f;
+                }
+            }
+        }
+
         void SelectVariant(int i)
         {
             selectedVariant = GameVariants.Resolve(selectedVariant, i); // ignora variantes no habilitadas
@@ -497,7 +607,7 @@ namespace VSDoku
             {
                 bool sel = i == selectedVariant;
                 var v = GameVariants.All[i];
-                variantBorders[i].color = sel ? ColAccent : Color.Lerp(v.Pastel, v.Ink, 0.15f);
+                variantBorders[i].color = sel ? Pal.Select : Color.Lerp(v.Pastel, v.Ink, 0.15f);
                 float bw = (sel ? 2.5f : 1f) * U;
                 variantFills[i].offsetMin = new Vector2(bw, bw);
                 variantFills[i].offsetMax = new Vector2(-bw, -bw);
@@ -742,7 +852,7 @@ namespace VSDoku
         // ---------- Pantalla de victoria ----------
         void BuildWinOverlay()
         {
-            var overlay = NewImage("WinOverlay", safeRoot, new Color(C("#1B1F3B").r, C("#1B1F3B").g, C("#1B1F3B").b, 0.45f));
+            var overlay = NewImage("WinOverlay", safeRoot, new Color(ColInk.r, ColInk.g, ColInk.b, 0.45f));
             Stretch(overlay.rectTransform);
             winOverlay = overlay.gameObject;
 
@@ -765,11 +875,11 @@ namespace VSDoku
             Image tf, mf; Text tl;
             var times = GameBtn(card.transform, "Ver tiempos", UiKit.SemiBold, 44, ColAccentDark, () => ShowTimes(difficulty), out tf, out tl);
             Set((RectTransform)times.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(760, 110));
-            tf.color = C("#EEF0FF");
+            tf.color = ColRelated;
 
             var menu = GameBtn(card.transform, "Menú principal", UiKit.SemiBold, 44, ColAccentDark, ShowMenu, out mf, out tl);
             Set((RectTransform)menu.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(760, 110));
-            mf.color = C("#EEF0FF");
+            mf.color = ColRelated;
 
             winOverlay.SetActive(false);
         }
@@ -845,7 +955,7 @@ namespace VSDoku
                 Stretch(label.rectTransform, new Vector2(0, 0), new Vector2(0.78f, 1), 95, 0);
                 setupLabels[i] = label;
 
-                var chip = NewImage("Chip", row.transform, C("#E3E7FF"));
+                var chip = NewImage("Chip", row.transform, Pal.Chip);
                 chip.raycastTarget = false;
                 UiKit.Round(chip, 12 * U);
                 Set(chip.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24, 0), new Vector2(210, 46));
@@ -974,6 +1084,7 @@ namespace VSDoku
             if (saved != null)
                 continueLabel.text = "Clásico · " + DifficultyInfo.Name((Difficulty)saved.difficulty)
                                      + " · " + TimeStore.Format(saved.elapsed);
+            FitMenu();
         }
 
         void ShowTimes(Difficulty tab)
@@ -1674,7 +1785,7 @@ namespace VSDoku
         // ---------- Lluvia de estrellas ----------
         void BuildStars()
         {
-            starSprite = MakeStarSprite();
+            if (starSprite == null) starSprite = MakeStarSprite();
             starRoot = NewRect("Stars", safeRoot);
             Stretch(starRoot);
             for (int i = 0; i < 70; i++)
