@@ -137,7 +137,14 @@ namespace VSDoku
         Sprite starSprite;
         readonly List<Star> stars = new List<Star>();
         bool starsActive;
-        static readonly string[] StarColors = { "#FFD54A", "#FFE98A", "#FFB300", "#FFF3C4", "#FF9F1C" };
+        // Rayos al recibir un castigo
+        static readonly Vector2 BoardPos = new Vector2(0, -170);
+        RectTransform boardRect, boltRoot;
+        Image boltFlash;
+        AudioClip thunderClip;
+        readonly List<int> struck = new List<int>(); // casillas borradas por el castigo actual
+
+        static readonly string[] StarColors ={ "#FFD54A", "#FFE98A", "#FFB300", "#FFF3C4", "#FF9F1C" };
 
         // Tiempos
         Difficulty timesTab = Difficulty.MuyFacil;
@@ -183,6 +190,7 @@ namespace VSDoku
             BuildSetup();
             BuildWinOverlay();
             BuildStars();
+            BuildLightning();
             BuildLoading();
             BuildAudio();
             ShowMenu();
@@ -359,7 +367,8 @@ namespace VSDoku
             // Tablero
             float size = CellOffset(8) + CellSize + BoardPad * 2;
             var board = NewImage("Board", screen, ColGrid);
-            Set(board.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(size, size));
+            Set(board.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), BoardPos, new Vector2(size, size));
+            boardRect = board.rectTransform;
 
             for (int i = 0; i < 81; i++)
             {
@@ -1015,7 +1024,12 @@ namespace VSDoku
             UpdateErrorsText();
             // 1 castigo por cada error, solo entre los castigos elegidos para esta partida
             var p = Punishments.Pick(difficulty, gameMask);
-            if (p != null) ApplyPunishment(p);
+            if (p != null)
+            {
+                struck.Clear();
+                ApplyPunishment(p);
+                StartCoroutine(LightningRoutine());
+            }
             else ShowToast("¡Error! (castigos desactivados)", 2.5f, C("#E08A00"));
         }
 
@@ -1222,6 +1236,7 @@ namespace VSDoku
 
         void ClearCell(int idx)
         {
+            struck.Add(idx);
             values[idx] = 0;
             notes[idx] = 0;
             asLetter[idx] = false;
@@ -1261,6 +1276,7 @@ namespace VSDoku
             for (int k = 0; k < count; k++)
             {
                 int j = UnityEngine.Random.Range(0, pool.Count);
+                struck.Add(pool[j]);
                 values[pool[j]] = 0;
                 notes[pool[j]] = 0;
                 pool.RemoveAt(j);
@@ -1378,6 +1394,98 @@ namespace VSDoku
             }
             for (int i = 0; i < n; i++) data[i] = Mathf.Clamp(data[i], -1f, 1f);
             var clip = AudioClip.Create("synth", n, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        // ---------- Rayos (castigos) ----------
+        void BuildLightning()
+        {
+            boltRoot = NewRect("Lightning", safeRoot);
+            Stretch(boltRoot);
+            boltFlash = NewImage("Flash", boltRoot, Color.clear);
+            Stretch(boltFlash.rectTransform);
+            boltFlash.raycastTarget = false;
+            thunderClip = Thunder();
+        }
+
+        Vector2 CellPos(int i)
+        {
+            var r = cells[i].rect;
+            return boltRoot.InverseTransformPoint(r.TransformPoint(r.rect.center));
+        }
+
+        // Destello, rayos que caen sobre las casillas borradas, temblor del tablero y trueno.
+        IEnumerator LightningRoutine()
+        {
+            PlaySound(thunderClip);
+            var targets = new List<Vector2>();
+            // Con el tablero oculto no se apunta a las casillas borradas, para no delatarlas.
+            if (blindRemaining <= 0f) foreach (int i in struck) targets.Add(CellPos(i));
+            while (targets.Count < 3) targets.Add(CellPos(UnityEngine.Random.Range(0, 81)));
+
+            var bolts = new List<GameObject>();
+            const float dur = 0.7f;
+            for (float t = 0f; t < dur; t += Time.unscaledDeltaTime)
+            {
+                while (bolts.Count < targets.Count && t >= bolts.Count * 0.07f)
+                    bolts.Add(MakeBolt(targets[bolts.Count]));
+                float k = 1f - t / dur;
+                boltFlash.color = new Color(1f, 1f, 1f, 0.6f * k * k);
+                foreach (var b in bolts) b.SetActive(UnityEngine.Random.value > 0.3f);
+                boardRect.anchoredPosition = BoardPos + UnityEngine.Random.insideUnitCircle * 16f * k;
+                yield return null;
+            }
+            foreach (var b in bolts) Destroy(b);
+            boltFlash.color = Color.clear;
+            boardRect.anchoredPosition = BoardPos;
+        }
+
+        // Rayo en zigzag desde arriba de la pantalla hasta 'end' (coordenadas de boltRoot).
+        GameObject MakeBolt(Vector2 end)
+        {
+            var root = NewRect("Bolt", boltRoot);
+            var start = new Vector2(end.x + UnityEngine.Random.Range(-160f, 160f), boltRoot.rect.height / 2f + 40f);
+            const int segs = 10;
+            var prev = start;
+            for (int s = 1; s <= segs; s++)
+            {
+                var p = Vector2.Lerp(start, end, s / (float)segs);
+                if (s < segs) p.x += UnityEngine.Random.Range(-45f, 45f);
+                BoltSegment(root, prev, p, 26f, new Color(0.55f, 0.75f, 1f, 0.35f)); // brillo
+                BoltSegment(root, prev, p, 7f, new Color(1f, 1f, 0.92f, 1f));       // núcleo
+                prev = p;
+            }
+            return root.gameObject;
+        }
+
+        static void BoltSegment(Transform parent, Vector2 a, Vector2 b, float width, Color color)
+        {
+            var img = NewImage("Seg", parent, color);
+            img.raycastTarget = false;
+            var d = b - a;
+            Set(img.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), (a + b) / 2f, new Vector2(width, d.magnitude + width / 2f));
+            img.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
+        }
+
+        // Trueno: chasquido inicial + retumbo grave (ruido filtrado) que se apaga.
+        static AudioClip Thunder()
+        {
+            const int rate = 44100;
+            int n = (int)(rate * 1.6f);
+            var data = new float[n];
+            var rng = new System.Random(7);
+            float lp = 0f;
+            for (int s = 0; s < n; s++)
+            {
+                float t = s / (float)rate;
+                float w = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += (w - lp) * 0.08f;
+                float crack = w * Mathf.Exp(-t * 25f) * 0.5f;
+                float rumble = lp * Mathf.Exp(-t * 2.2f) * (1f + 0.5f * Mathf.Sin(t * 9f)) * 2.5f;
+                data[s] = Mathf.Clamp((crack + rumble) * Mathf.Min(1f, t * 400f), -1f, 1f);
+            }
+            var clip = AudioClip.Create("thunder", n, 1, rate, false);
             clip.SetData(data, 0);
             return clip;
         }
