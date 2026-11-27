@@ -97,7 +97,8 @@ namespace VSDoku
         Text timerText, difficultyText;
         readonly CellView[] cells = new CellView[81];
         readonly Button[] numButtons = new Button[10];
-        Button notesButton, undoButton;
+        Button notesButton, undoButton, eraseButton;
+        readonly Image[] tabFills = new Image[DifficultyInfo.Count];
         Image notesFill;
         Text notesLabel;
         Text winTitle, winTime, winInfo;
@@ -537,7 +538,7 @@ namespace VSDoku
             var card = NewImage("BoardCard", screen, ColCard);
             card.raycastTarget = false;
             UiKit.Round(card, 36f);
-            Set(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), BoardPos, new Vector2(size + 28, size + 28));
+            Set(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), BoardPos + new Vector2(0, 14), new Vector2(size + 28, size + 28));
             var sh = card.gameObject.AddComponent<Shadow>();
             sh.effectColor = new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, 0.08f);
             sh.effectDistance = new Vector2(0, -8);
@@ -584,7 +585,7 @@ namespace VSDoku
             undoButton = GameBtn(screen, "Deshacer", UiKit.SemiBold, 36, ColAccentDark, Undo, out bf, out bl);
             Set((RectTransform)undoButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-500, 230), new Vector2(235, 120));
 
-            var erase = GameBtn(screen, "Borrar", UiKit.SemiBold, 36, ColAccentDark, EraseSelected, out bf, out bl);
+            var erase = eraseButton = GameBtn(screen, "Borrar", UiKit.SemiBold, 36, ColAccentDark, EraseSelected, out bf, out bl);
             Set((RectTransform)erase.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-245, 230), new Vector2(235, 120));
 
             hintButton = GameBtn(screen, "Pista", UiKit.SemiBold, 36, ColAccentDark, UseHint, out bf, out hintLabel);
@@ -648,7 +649,9 @@ namespace VSDoku
             for (int i = 0; i < DifficultyInfo.Count; i++)
             {
                 var d = (Difficulty)i;
-                var b = NewButton(tabs, DifficultyInfo.Name(d), ColCard, ColAccentDark, 24, () => { timesTab = d; RefreshTimes(); });
+                Image tf; Text tl;
+                var b = GameBtn(tabs, DifficultyInfo.Name(d), UiKit.SemiBold, 24, ColAccentDark, () => { timesTab = d; RefreshTimes(); }, out tf, out tl);
+                tabFills[i] = tf;
                 Set((RectTransform)b.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(i * 175, 0), new Vector2(165, 90));
                 tabButtons[i] = b;
             }
@@ -692,8 +695,8 @@ namespace VSDoku
             for (int i = 0; i < tabButtons.Length; i++)
             {
                 bool on = i == (int)timesTab;
-                var img = tabButtons[i].GetComponent<Image>();
-                img.color = on ? ColAccent : ColCard;
+                tabButtons[i].GetComponent<Image>().color = on ? ColAccent : UiKit.Border;
+                tabFills[i].color = on ? ColAccent : ColCard;
                 tabButtons[i].GetComponentInChildren<Text>().color = on ? Color.white : ColAccentDark;
             }
 
@@ -754,13 +757,14 @@ namespace VSDoku
             var again = NewButton(card.transform, "Jugar de nuevo", ColAccent, Color.white, 48, () => StartNewGame(difficulty));
             Set((RectTransform)again.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 280), new Vector2(760, 120));
 
-            var times = NewButton(card.transform, "Ver tiempos", ColCard, ColAccentDark, 44, () => ShowTimes(difficulty));
+            Image tf, mf; Text tl;
+            var times = GameBtn(card.transform, "Ver tiempos", UiKit.SemiBold, 44, ColAccentDark, () => ShowTimes(difficulty), out tf, out tl);
             Set((RectTransform)times.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(760, 110));
-            times.GetComponent<Image>().color = C("#EEF0FF");
+            tf.color = C("#EEF0FF");
 
-            var menu = NewButton(card.transform, "Menú principal", ColCard, ColAccentDark, 44, ShowMenu);
+            var menu = GameBtn(card.transform, "Menú principal", UiKit.SemiBold, 44, ColAccentDark, ShowMenu, out mf, out tl);
             Set((RectTransform)menu.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(760, 110));
-            menu.GetComponent<Image>().color = C("#EEF0FF");
+            mf.color = C("#EEF0FF");
 
             winOverlay.SetActive(false);
         }
@@ -769,7 +773,13 @@ namespace VSDoku
         {
             var overlay = NewImage("Loading", safeRoot, new Color(ColBg.r, ColBg.g, ColBg.b, 0.95f));
             Stretch(overlay.rectTransform);
-            var t = NewText(overlay.transform, "Generando sudoku…", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            var card = NewImage("Card", overlay.transform, ColCard);
+            UiKit.Round(card, 28 * U);
+            Set(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 260));
+            var csh = card.gameObject.AddComponent<Shadow>();
+            csh.effectColor = new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, 0.12f);
+            csh.effectDistance = new Vector2(0, -8);
+            var t = NewText(card.transform, "Generando sudoku…", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
             Stretch(t.rectTransform);
             loadingOverlay = overlay.gameObject;
             loadingOverlay.SetActive(false);
@@ -807,20 +817,21 @@ namespace VSDoku
             for (int i = 0; i < n; i++)
             {
                 int idx = i;
-                var row = NewButton(list, "", ColCard, ColInk, 30, () => ToggleSetupPunishment(idx));
+                Image rf; Text rl;
+                var row = GameBtn(list, "", UiKit.SemiBold, 30, ColInk, () => ToggleSetupPunishment(idx), out rf, out rl);
                 Set((RectTransform)row.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -i * (rowH + gap)), new Vector2(1000, rowH));
-                setupRowBg[i] = row.GetComponent<Image>();
+                setupRowBg[i] = rf;
 
                 var box = NewImage("Box", row.transform, ColMuted);
-                UiKit.Round(box, 10 * U);
+                UiKit.Round(box, 4 * U);
                 Set(box.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(24, 0), new Vector2(50, 50));
                 box.raycastTarget = false;
                 var fill = NewImage("Fill", box.transform, Color.white);
-                UiKit.Round(fill, 8 * U);
+                UiKit.Round(fill, 3 * U);
                 Set(fill.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(42, 42));
                 fill.raycastTarget = false;
                 var check = NewImage("Check", fill.transform, ColAccent);
-                UiKit.Round(check, 6 * U);
+                UiKit.Round(check, 2 * U);
                 Set(check.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30, 30));
                 check.raycastTarget = false;
                 setupChecks[i] = check;
@@ -1207,6 +1218,8 @@ namespace VSDoku
             notesFill.color = notesMode ? ColAccent : ColCard;
             notesLabel.color = notesMode ? Color.white : ColAccentDark;
             SetEnabled(undoButton, undoStack.Count > 0 && !IsLocked);
+            SetEnabled(eraseButton, !IsLocked);
+            SetEnabled(notesButton, !IsLocked);
             hintLabel.text = "Pista (" + hintsLeft + ")";
             SetEnabled(hintButton, hintsLeft > 0 && !IsLocked);
         }
