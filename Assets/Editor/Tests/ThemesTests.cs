@@ -63,4 +63,11 @@ public class ThemesTests
         Assert.AreEqual("Creepster-Regular", f.name);
         foreach (char c in "0123456789ABCDEFGHI") Assert.IsTrue(f.HasCharacter(c), "falta " + c);
     }
+
+    [Test] public void HalloweenHandlesRemoveBlindLock()
+    {
+        var h = new HalloweenTheme();
+        foreach (var k in new[] { PunishmentKind.RemoveGivens, PunishmentKind.RemoveNumbers, PunishmentKind.BlindRemove, PunishmentKind.LockInput })
+            Assert.IsTrue(h.Handles(k), k.ToString());
+    }
 }

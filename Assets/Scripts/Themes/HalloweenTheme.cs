@@ -34,7 +34,21 @@ namespace VSDoku
         public override Font Digits => digits ? digits : digits = Resources.Load<Font>(Root + "Fonts/Creepster-Regular");
         public override string[] BackgroundTiles => tiles;
         public override Sprite Tile(string id) => Resources.Load<Sprite>(Root + "Tiles/" + id);
-        // Provisional: rayos del Clásico hasta que lleguen las animaciones propias.
-        public override IEnumerator Play(PunishmentFx fx) => LightningFx.Play(fx);
+        /// <summary>True si el castigo tiene animación propia de Halloween (el resto usa aún los rayos).</summary>
+        public bool Handles(PunishmentKind k) =>
+            k == PunishmentKind.RemoveGivens || k == PunishmentKind.RemoveNumbers ||
+            k == PunishmentKind.BlindRemove || k == PunishmentKind.LockInput;
+
+        public override IEnumerator Play(PunishmentFx fx)
+        {
+            switch (fx.Kind)
+            {
+                case PunishmentKind.RemoveGivens: return HalloweenFx.Reaper(fx, Digits, Palette.Ink);
+                case PunishmentKind.RemoveNumbers: return HalloweenFx.Reaper(fx, Digits, Palette.User);
+                case PunishmentKind.BlindRemove: return HalloweenFx.Bats(fx);
+                case PunishmentKind.LockInput: return HalloweenFx.Chains(fx);
+                default: return LightningFx.Play(fx); // provisional hasta tener animación propia
+            }
+        }
     }
 }
