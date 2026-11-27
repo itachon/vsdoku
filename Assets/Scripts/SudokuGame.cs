@@ -68,7 +68,6 @@ namespace VSDoku
         const float RefW = 1080f, RefH = 1750f;
 
         // ---------- UI ----------
-        Font font;
         Canvas canvas;
         CanvasScaler scaler;
         RectTransform safeRoot;
@@ -172,7 +171,6 @@ namespace VSDoku
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            font = UiKit.Body;
 
             var cam = Camera.main;
             if (cam != null)
@@ -977,7 +975,7 @@ namespace VSDoku
                     : (asLetter[i] && !given) ? ((char)('A' + v - 1)).ToString()
                     : v.ToString();
                 cv.value.color = wrong ? ColWrong : (given ? ColInk : ColUser);
-                cv.value.fontStyle = given ? FontStyle.Bold : FontStyle.Normal;
+                cv.value.font = given ? UiKit.Bold : UiKit.Body;
 
                 RefreshNotes(cv, v == 0 ? notes[i] : 0);
             }
