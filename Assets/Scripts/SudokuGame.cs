@@ -54,14 +54,15 @@ namespace VSDoku
         static readonly Color ColAccent = UiKit.Accent;
         static readonly Color ColAccentDark = UiKit.AccentDark;
         static readonly Color ColCard = UiKit.Card;
-        static readonly Color ColGrid = C("#1F2937");
+        static readonly Color ColGrid = UiKit.Ink;
+        static readonly Color ColThin = C("#C7CCE8");
         static readonly Color ColCell = C("#FFFFFF");
-        static readonly Color ColRelated = C("#E6ECF8");
-        static readonly Color ColSame = C("#C5D5F4");
-        static readonly Color ColSelected = C("#9DBBF0");
-        static readonly Color ColWrongBg = C("#FBD5D5");
+        static readonly Color ColRelated = C("#EEF0FF");
+        static readonly Color ColSame = C("#DDE2FF");
+        static readonly Color ColSelected = C("#C7D0FF");
+        static readonly Color ColWrongBg = C("#FDE2E2");
         static readonly Color ColWrong = C("#D12F2F");
-        static readonly Color ColUser = C("#2B55B5");
+        static readonly Color ColUser = UiKit.Accent;
         static readonly Color ColGood = UiKit.Good;
 
         const string SaveKey = "saved_game";
@@ -97,6 +98,7 @@ namespace VSDoku
         readonly CellView[] cells = new CellView[81];
         readonly Button[] numButtons = new Button[10];
         Button notesButton, undoButton;
+        Image notesFill;
         Text notesLabel;
         Text winTitle, winTime, winInfo;
 
@@ -115,7 +117,7 @@ namespace VSDoku
         GameObject boardCover;
         Text boardCoverText;
         bool IsLocked { get { return lockRemaining > 0f || blindRemaining > 0f; } }
-        static readonly Color ColToastPunish = C("#B3261E");
+        static readonly Color ColToastPunish = C("#B91C1C");
 
         // Sonido y efectos
         static readonly Color ColFlash = C("#BDEFD0");
@@ -517,8 +519,9 @@ namespace VSDoku
             gameScreen = screen.gameObject;
 
             // Cabecera
-            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, () => { SaveIfPlaying(); ShowMenu(); });
-            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+            Image bf; Text bl;
+            var back = GameBtn(screen, "‹ Menú", UiKit.SemiBold, 38, ColAccentDark, () => { SaveIfPlaying(); ShowMenu(); }, out bf, out bl);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(230, 90));
 
             difficultyText = NewText(screen, "", 44, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             Set(difficultyText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -25), new Vector2(380, 60));
@@ -526,14 +529,32 @@ namespace VSDoku
             errorsText = NewText(screen, "", 30, ColMuted, TextAnchor.MiddleCenter);
             Set(errorsText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -85), new Vector2(440, 50));
 
-            timerText = NewText(screen, "00:00", 56, ColInk, TextAnchor.MiddleRight, FontStyle.Bold);
+            timerText = NewText(screen, "00:00", 56, ColInk, TextAnchor.MiddleRight, FontStyle.Normal, UiKit.Display);
             Set(timerText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -30), new Vector2(260, 100));
 
-            // Tablero
+            // Tablero: tarjeta blanca con sombra (hermana, detrás), marco Ink y un bloque claro por caja 3x3
             float size = CellOffset(8) + CellSize + BoardPad * 2;
+            var card = NewImage("BoardCard", screen, ColCard);
+            card.raycastTarget = false;
+            UiKit.Round(card, 36f);
+            Set(card.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), BoardPos, new Vector2(size + 28, size + 28));
+            var sh = card.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, 0.08f);
+            sh.effectDistance = new Vector2(0, -8);
+
             var board = NewImage("Board", screen, ColGrid);
+            UiKit.Round(board, 22f);
             Set(board.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), BoardPos, new Vector2(size, size));
             boardRect = board.rectTransform;
+
+            float blk = 3 * CellSize + 2 * ThinGap;
+            for (int b3 = 0; b3 < 9; b3++)
+            {
+                var blkImg = NewImage("Block" + b3, board.transform, ColThin);
+                blkImg.raycastTarget = false;
+                Set(blkImg.rectTransform, new Vector2(0, 1), new Vector2(0, 1),
+                    new Vector2(BoardPad + CellOffset(b3 % 3 * 3), -(BoardPad + CellOffset(b3 / 3 * 3))), new Vector2(blk, blk));
+            }
 
             for (int i = 0; i < 81; i++)
             {
@@ -553,31 +574,30 @@ namespace VSDoku
 
             // Tapa que oculta el tablero (castigo "tablero oculto")
             var cover = NewImage("Cover", board.transform, ColGrid);
+            UiKit.Round(cover, 22f);
             Stretch(cover.rectTransform);
             boardCoverText = NewText(cover.transform, "", 64, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             boardCover = cover.gameObject;
             boardCover.SetActive(false);
 
             // Herramientas
-            undoButton = NewButton(screen, "Deshacer", ColCard, ColAccentDark, 36, Undo);
+            undoButton = GameBtn(screen, "Deshacer", UiKit.SemiBold, 36, ColAccentDark, Undo, out bf, out bl);
             Set((RectTransform)undoButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-500, 230), new Vector2(235, 120));
 
-            var erase = NewButton(screen, "Borrar", ColCard, ColAccentDark, 36, EraseSelected);
+            var erase = GameBtn(screen, "Borrar", UiKit.SemiBold, 36, ColAccentDark, EraseSelected, out bf, out bl);
             Set((RectTransform)erase.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(-245, 230), new Vector2(235, 120));
 
-            hintButton = NewButton(screen, "Pista", ColCard, ColAccentDark, 36, UseHint);
-            hintLabel = hintButton.GetComponentInChildren<Text>();
+            hintButton = GameBtn(screen, "Pista", UiKit.SemiBold, 36, ColAccentDark, UseHint, out bf, out hintLabel);
             Set((RectTransform)hintButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(265, 230), new Vector2(235, 120));
 
-            notesButton = NewButton(screen, "Notas: NO", ColCard, ColAccentDark, 36, ToggleNotes);
-            notesLabel = notesButton.GetComponentInChildren<Text>();
+            notesButton = GameBtn(screen, "Notas: NO", UiKit.SemiBold, 36, ColAccentDark, ToggleNotes, out notesFill, out notesLabel);
             Set((RectTransform)notesButton.transform, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(10, 230), new Vector2(235, 120));
 
             // Teclado numérico
             for (int n = 1; n <= 9; n++)
             {
                 int num = n;
-                var b = NewButton(screen, n.ToString(), ColAccent, Color.white, 64, () => PressNumber(num));
+                var b = GameBtn(screen, n.ToString(), UiKit.Display, 64, ColAccent, () => PressNumber(num), out bf, out bl);
                 Set((RectTransform)b.transform, new Vector2(0.5f, 0), new Vector2(0, 0),
                     new Vector2(-500 + (n - 1) * 112, 50), new Vector2(104, 150));
                 numButtons[n] = b;
@@ -585,10 +605,28 @@ namespace VSDoku
 
             // Aviso de errores / castigos (entre el tablero y las herramientas)
             toastImage = NewImage("Toast", screen, ColToastPunish);
+            UiKit.Round(toastImage, 24f);
             Set(toastImage.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -1185), new Vector2(1000, 110));
             toastImage.raycastTarget = false;
             toastText = NewText(toastImage.transform, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             toastImage.gameObject.SetActive(false);
+        }
+
+        // Tarjeta blanca con borde; la etiqueta vive sobre el relleno. Deshabilitado = alfa 0.4 (ver SetEnabled).
+        Button GameBtn(Transform parent, string label, Font f, int size, Color fg, UnityAction onClick, out Image fill, out Text lbl)
+        {
+            var b = BorderedButton(parent, UiKit.Border, ColCard, 1 * U, 14 * U, onClick, out fill);
+            Destroy(b.transform.GetChild(0).gameObject); // etiqueta vacía de NewButton, tapada por el relleno
+            var cb = b.colors; cb.disabledColor = Color.white; b.colors = cb;
+            b.gameObject.AddComponent<CanvasGroup>();
+            lbl = NewText(fill.transform, label, size, fg, TextAnchor.MiddleCenter, FontStyle.Normal, f);
+            return b;
+        }
+
+        static void SetEnabled(Button b, bool on)
+        {
+            b.interactable = on;
+            b.GetComponent<CanvasGroup>().alpha = on ? 1f : 0.4f;
         }
 
         // ---------- Tiempos ----------
@@ -1150,15 +1188,15 @@ namespace VSDoku
             for (int n = 1; n <= 9; n++)
             {
                 bool done = counts[n] >= 9;
-                numButtons[n].interactable = !done && !IsLocked;
+                SetEnabled(numButtons[n], !done && !IsLocked);
             }
 
             notesLabel.text = notesMode ? "Notas: SÍ" : "Notas: NO";
-            notesButton.GetComponent<Image>().color = notesMode ? ColAccent : ColCard;
+            notesFill.color = notesMode ? ColAccent : ColCard;
             notesLabel.color = notesMode ? Color.white : ColAccentDark;
-            undoButton.interactable = undoStack.Count > 0 && !IsLocked;
+            SetEnabled(undoButton, undoStack.Count > 0 && !IsLocked);
             hintLabel.text = "Pista (" + hintsLeft + ")";
-            hintButton.interactable = hintsLeft > 0 && !IsLocked;
+            SetEnabled(hintButton, hintsLeft > 0 && !IsLocked);
         }
 
         void RefreshNotes(CellView cv, int mask)
