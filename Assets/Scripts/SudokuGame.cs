@@ -271,6 +271,7 @@ namespace VSDoku
             var bg = NewImage("Background", go.transform, ColBg);
             Stretch(bg.rectTransform);
             bg.raycastTarget = false;
+            BuildBackground();
 
             safeRoot = NewRect("SafeArea", go.transform);
             ApplyScreenLayout();
@@ -293,6 +294,71 @@ namespace VSDoku
             return rt;
         }
 
+        const float U = 2.77f; // px del boceto (390 de ancho) -> unidades de UI
+
+        int selectedVariant = 0;
+        readonly List<Image> variantBorders = new List<Image>();
+        readonly List<RectTransform> variantFills = new List<RectTransform>();
+        readonly List<GameObject> variantChecks = new List<GameObject>();
+
+        // Fichas pastel decorativas por los bordes, detrás de todas las pantallas.
+        void BuildBackground()
+        {
+            var root = NewRect("Tiles", canvas.transform);
+            Stretch(root);
+            var cg = root.gameObject.AddComponent<CanvasGroup>();
+            cg.alpha = 0.8f; cg.blocksRaycasts = false; cg.interactable = false;
+            // (id, ancla x, ancla y, desplazamiento del centro en u, tamaño en px del boceto, giro)
+            (string id, float ax, float ay, float dx, float dy, float size, float rot)[] tiles =
+            {
+                ("killer", 1f, 1f, -33f, -83f, 104f, 12f),
+                ("clasico", 0f, 0.588f, 11f, 0f, 96f, -14f),
+                ("samurai", 1f, 0.271f, -19f, 0f, 110f, -8f),
+                ("kakuro", 0f, 0.031f, 50f, 0f, 96f, 10f),
+            };
+            foreach (var t in tiles)
+            {
+                var img = NewImage("Tile_" + t.id, root, Color.white);
+                img.sprite = UiKit.Tile(t.id);
+                img.raycastTarget = false;
+                Set(img.rectTransform, new Vector2(t.ax, t.ay), new Vector2(0.5f, 0.5f),
+                    new Vector2(t.dx, t.dy), new Vector2(t.size * U, t.size * U));
+                img.rectTransform.localRotation = Quaternion.Euler(0, 0, t.rot);
+            }
+        }
+
+        // Botón con borde: el Image externo es el borde, 'fill' el relleno (objetivo del tinte).
+        Button BorderedButton(Transform parent, Color border, Color fillColor, float bw, float radius,
+                              UnityAction onClick, out Image fill)
+        {
+            var b = NewButton(parent, "", border, Color.white, 10, onClick);
+            UiKit.Round(b.GetComponent<Image>(), radius);
+            fill = NewImage("Fill", b.transform, fillColor);
+            fill.raycastTarget = false;
+            Stretch(fill.rectTransform);
+            fill.rectTransform.offsetMin = new Vector2(bw, bw);
+            fill.rectTransform.offsetMax = new Vector2(-bw, -bw);
+            UiKit.Round(fill, Mathf.Max(1f, radius - bw));
+            b.targetGraphic = fill;
+            return b;
+        }
+
+        Image Bar(Transform parent, Vector2 pivot, Vector2 pos, Vector2 size, Color c, float radius, float ax = 0.5f)
+        {
+            var img = NewImage("Bar", parent, c);
+            img.raycastTarget = false;
+            UiKit.Round(img, radius);
+            Set(img.rectTransform, new Vector2(ax, 0.5f), pivot, pos, size);
+            return img;
+        }
+
+        Text SectionLabel(Transform parent, string s)
+        {
+            var t = NewText(parent, s, 33, ColAccentDark, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Fixed(t.gameObject, 45);
+            return t;
+        }
+
         // ---------- Menú ----------
         void BuildMenu()
         {
@@ -300,37 +366,138 @@ namespace VSDoku
             menuScreen = screen.gameObject;
 
             var box = NewRect("Box", screen);
-            Set(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 0));
+            Set(box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(956, 0));
             var vl = box.gameObject.AddComponent<VerticalLayoutGroup>();
-            vl.spacing = 22;
+            vl.spacing = 14 * U;
             vl.childAlignment = TextAnchor.MiddleCenter;
             vl.childControlWidth = true; vl.childControlHeight = true;
             vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
             var fit = box.gameObject.AddComponent<ContentSizeFitter>();
             fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            var title = NewText(box, "SUDOKU", 140, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Fixed(title.gameObject, 190);
-            var sub = NewText(box, "Elige la dificultad", 44, ColMuted);
-            Fixed(sub.gameObject, 80);
+            // Cabecera
+            var header = NewRect("Header", box);
+            Fixed(header.gameObject, 165);
+            var title = NewText(header, "SUDOKU", 111, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.Display);
+            title.rectTransform.anchorMin = new Vector2(0, 0.3f);
+            var sub = NewText(header, "Todos los dokus del mundo", 39, ColMuted, TextAnchor.MiddleLeft);
+            sub.rectTransform.anchorMax = new Vector2(1, 0.3f);
+            Image timesFill;
+            var timesBtn = BorderedButton(header, UiKit.Border, ColCard, 1 * U, 14 * U, () => ShowTimes(difficulty), out timesFill);
+            Set((RectTransform)timesBtn.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), Vector2.zero, new Vector2(48 * U, 48 * U));
+            // reloj dibujado con barras (el glifo ⏱ no está en las fuentes)
+            var clock = timesFill.transform;
+            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, -3), new Vector2(61, 61), ColAccent, 30.5f);
+            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, -3), new Vector2(47, 47), ColCard, 23.5f);
+            Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, 33), new Vector2(22, 6), ColAccent, 3f);
+            Bar(clock, new Vector2(0.5f, 0f), new Vector2(0, -3), new Vector2(6, 20), ColAccent, 3f);
+            Bar(clock, new Vector2(0f, 0.5f), new Vector2(0, -3), new Vector2(16, 6), ColAccent, 3f);
 
-            continueButton = NewButton(box, "", ColGood, Color.white, 46, ContinueGame);
+            // Continuar
+            continueButton = NewButton(box, "", ColGood, Color.white, 38, ContinueGame);
             continueLabel = continueButton.GetComponentInChildren<Text>();
-            Fixed(continueButton.gameObject, 130);
+            continueLabel.font = UiKit.Body;
+            continueLabel.alignment = TextAnchor.MiddleRight;
+            Set(continueLabel.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-50, 0), new Vector2(660, 60));
+            var cont = NewText(continueButton.transform, "Continuar", 44, Color.white, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
+            Set(cont.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(50, 0), new Vector2(290, 60));
+            Fixed(continueButton.gameObject, 150);
 
+            // Selector de juego 3x3
+            SectionLabel(box, "ELIGE EL JUEGO");
+            var grid = NewRect("Variants", box);
+            Fixed(grid.gameObject, 3 * 92 * U + 2 * 8 * U);
+            var gl = grid.gameObject.AddComponent<GridLayoutGroup>();
+            gl.cellSize = new Vector2((956 - 2 * 8 * U) / 3f, 92 * U);
+            gl.spacing = new Vector2(8 * U, 8 * U);
+            gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            gl.constraintCount = 3;
+            variantBorders.Clear(); variantFills.Clear(); variantChecks.Clear();
+            for (int i = 0; i < GameVariants.All.Length; i++)
+            {
+                int idx = i;
+                var v = GameVariants.All[i];
+                Image fill;
+                var btn = BorderedButton(grid, Color.Lerp(v.Pastel, v.Ink, 0.15f), v.Pastel, 1 * U, 18 * U,
+                                         () => SelectVariant(idx), out fill);
+                variantBorders.Add(btn.GetComponent<Image>());
+                variantFills.Add(fill.rectTransform);
+
+                var icon = NewImage("Icon", fill.transform, Color.white);
+                icon.sprite = UiKit.Icon(v.Id);
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                Set(icon.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 22), new Vector2(40 * U, 40 * U));
+                var name = NewText(fill.transform, v.Name, 36, v.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+                Set(name.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 28), new Vector2(280, 48));
+
+                if (v.Enabled)
+                {
+                    var chk = NewImage("Check", fill.transform, ColAccent);
+                    chk.raycastTarget = false;
+                    UiKit.Round(chk, 10 * U);
+                    Set(chk.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-6 * U, -6 * U), new Vector2(20 * U, 20 * U));
+                    NewText(chk.transform, "✓", 33, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); // Inter tiene ✓
+                    variantChecks.Add(chk.gameObject);
+                }
+                else
+                {
+                    variantChecks.Add(null);
+                    var chip = NewImage("Pronto", fill.transform, Color.white);
+                    chip.raycastTarget = false;
+                    UiKit.Round(chip, 6 * U);
+                    Set(chip.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-6 * U, -6 * U), new Vector2(145, 42));
+                    NewText(chip.transform, "PRONTO", 25, v.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+                    btn.interactable = false;
+                    btn.transition = Selectable.Transition.None; // sin tinte gris: el aspecto lo da el CanvasGroup
+                    btn.gameObject.AddComponent<CanvasGroup>().alpha = 0.5f;
+                }
+            }
+            RefreshVariants();
+
+            // Dificultad 3x2
+            SectionLabel(box, "DIFICULTAD");
+            var dgrid = NewRect("Difficulties", box);
+            Fixed(dgrid.gameObject, 2 * 58 * U + 8 * U);
+            var dl = dgrid.gameObject.AddComponent<GridLayoutGroup>();
+            dl.cellSize = new Vector2((956 - 2 * 8 * U) / 3f, 58 * U);
+            dl.spacing = new Vector2(8 * U, 8 * U);
+            dl.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            dl.constraintCount = 3;
             for (int i = 0; i < DifficultyInfo.Count; i++)
             {
                 var d = (Difficulty)i;
-                var b = NewButton(box, DifficultyInfo.Name(d), ColAccent, Color.white, 52, () => ShowSetup(d));
-                Fixed(b.gameObject, 115);
-                if (d == Difficulty.Imposible) b.GetComponent<Image>().color = C("#B3261E");
+                bool hard = d == Difficulty.Imposible;
+                Image fill;
+                BorderedButton(dgrid, hard ? UiKit.Danger : UiKit.Border, hard ? UiKit.Danger : ColCard, hard ? 0f : 1 * U, 14 * U,
+                               () => ShowSetup(d), out fill);
+                var lbl = NewText(fill.transform, DifficultyInfo.Name(d), 39, hard ? Color.white : ColInk,
+                                  TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
+                Set(lbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(33, 20), new Vector2(250, 50));
+                for (int k = 0; k < 6; k++)
+                    Bar(fill.transform, new Vector2(0, 0.5f), new Vector2(33 + k * 33.5f, -24), new Vector2(10 * U, 4 * U),
+                        hard ? Color.white : k <= i ? ColAccent : UiKit.Border, 2 * U, 0f);
             }
+        }
 
-            var spacer = NewRect("Spacer", box);
-            Fixed(spacer.gameObject, 16);
+        void SelectVariant(int i)
+        {
+            selectedVariant = GameVariants.Resolve(selectedVariant, i); // ignora variantes no habilitadas
+            RefreshVariants();
+        }
 
-            var times = NewButton(box, "Mejores tiempos", ColCard, ColAccentDark, 48, () => ShowTimes(difficulty));
-            Fixed(times.gameObject, 130);
+        void RefreshVariants()
+        {
+            for (int i = 0; i < variantBorders.Count; i++)
+            {
+                bool sel = i == selectedVariant;
+                var v = GameVariants.All[i];
+                variantBorders[i].color = sel ? ColAccent : Color.Lerp(v.Pastel, v.Ink, 0.15f);
+                float bw = (sel ? 2.5f : 1f) * U;
+                variantFills[i].offsetMin = new Vector2(bw, bw);
+                variantFills[i].offsetMax = new Vector2(-bw, -bw);
+                if (variantChecks[i] != null) variantChecks[i].SetActive(sel);
+            }
         }
 
         // ---------- Partida ----------
@@ -739,7 +906,7 @@ namespace VSDoku
             var saved = LoadSave();
             continueButton.gameObject.SetActive(saved != null);
             if (saved != null)
-                continueLabel.text = "Continuar · " + DifficultyInfo.Name((Difficulty)saved.difficulty)
+                continueLabel.text = "Clásico · " + DifficultyInfo.Name((Difficulty)saved.difficulty)
                                      + " · " + TimeStore.Format(saved.elapsed);
         }
 
