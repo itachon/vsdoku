@@ -635,8 +635,9 @@ namespace VSDoku
             var screen = NewScreen("Times");
             timesScreen = screen.gameObject;
 
-            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, ShowMenu);
-            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+            Image bf; Text bl;
+            var back = GameBtn(screen, "‹ Menú", UiKit.SemiBold, 38, ColAccentDark, ShowMenu, out bf, out bl);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(230, 90));
 
             var title = NewText(screen, "Mejores tiempos", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             Set(title.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(60, -30), new Vector2(640, 100));
@@ -715,12 +716,13 @@ namespace VSDoku
             for (int i = 0; i < list.Count; i++)
             {
                 var row = NewImage("Row" + i, timesContent, i == 0 ? C("#E3F5EA") : ColCard);
+                UiKit.Round(row, 16 * U);
                 Fixed(row.gameObject, 110);
 
                 var rank = NewText(row.transform, "#" + (i + 1), 44, i == 0 ? ColGood : ColMuted, TextAnchor.MiddleLeft, FontStyle.Bold);
                 Stretch(rank.rectTransform, new Vector2(0, 0), new Vector2(0.2f, 1), 30, 0);
 
-                var time = NewText(row.transform, TimeStore.Format(list[i].seconds), 52, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                var time = NewText(row.transform, TimeStore.Format(list[i].seconds), 52, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
                 Stretch(time.rectTransform, new Vector2(0.2f, 0), new Vector2(0.58f, 1), 0, 0);
 
                 string date = new DateTime(list[i].dateTicks).ToString("dd/MM/yyyy HH:mm");
@@ -732,17 +734,18 @@ namespace VSDoku
         // ---------- Pantalla de victoria ----------
         void BuildWinOverlay()
         {
-            var overlay = NewImage("WinOverlay", safeRoot, new Color(0, 0, 0, 0.6f));
+            var overlay = NewImage("WinOverlay", safeRoot, new Color(C("#1B1F3B").r, C("#1B1F3B").g, C("#1B1F3B").b, 0.45f));
             Stretch(overlay.rectTransform);
             winOverlay = overlay.gameObject;
 
             var card = NewImage("Card", overlay.transform, ColCard);
+            UiKit.Round(card, 28 * U);
             Set(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 900));
 
-            winTitle = NewText(card.transform, "¡Completado!", 76, ColGood, TextAnchor.MiddleCenter, FontStyle.Bold);
+            winTitle = NewText(card.transform, "¡Completado!", 76, ColGood, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
             Set(winTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -50), new Vector2(800, 110));
 
-            winTime = NewText(card.transform, "00:00", 130, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            winTime = NewText(card.transform, "00:00", 130, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
             Set(winTime.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(800, 160));
 
             winInfo = NewText(card.transform, "", 38, ColMuted, TextAnchor.MiddleCenter);
@@ -753,11 +756,11 @@ namespace VSDoku
 
             var times = NewButton(card.transform, "Ver tiempos", ColCard, ColAccentDark, 44, () => ShowTimes(difficulty));
             Set((RectTransform)times.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(760, 110));
-            times.GetComponent<Image>().color = C("#E6ECF8");
+            times.GetComponent<Image>().color = C("#EEF0FF");
 
             var menu = NewButton(card.transform, "Menú principal", ColCard, ColAccentDark, 44, ShowMenu);
             Set((RectTransform)menu.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(760, 110));
-            menu.GetComponent<Image>().color = C("#E6ECF8");
+            menu.GetComponent<Image>().color = C("#EEF0FF");
 
             winOverlay.SetActive(false);
         }
@@ -766,7 +769,7 @@ namespace VSDoku
         {
             var overlay = NewImage("Loading", safeRoot, new Color(ColBg.r, ColBg.g, ColBg.b, 0.95f));
             Stretch(overlay.rectTransform);
-            var t = NewText(overlay.transform, "Generando sudoku…", 56, ColInk);
+            var t = NewText(overlay.transform, "Generando sudoku…", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
             Stretch(t.rectTransform);
             loadingOverlay = overlay.gameObject;
             loadingOverlay.SetActive(false);
@@ -780,8 +783,9 @@ namespace VSDoku
             var screen = NewScreen("Setup");
             setupScreen = screen.gameObject;
 
-            var back = NewButton(screen, "< Menú", ColCard, ColAccentDark, 40, ShowMenu);
-            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(210, 100));
+            Image bf; Text bl;
+            var back = GameBtn(screen, "‹ Menú", UiKit.SemiBold, 38, ColAccentDark, ShowMenu, out bf, out bl);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(230, 90));
 
             setupTitle = NewText(screen, "", 50, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             Set(setupTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(60, -30), new Vector2(660, 100));
@@ -789,11 +793,11 @@ namespace VSDoku
             setupInfo = NewText(screen, "", 38, ColMuted);
             Set(setupInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(1000, 60));
 
-            var all = NewButton(screen, "Marcar todos", ColCard, ColAccentDark, 34,
-                () => { enabledMask = Punishments.AllMask; RefreshSetup(); });
+            var all = GameBtn(screen, "Marcar todos", UiKit.SemiBold, 34, ColAccentDark,
+                () => { enabledMask = Punishments.AllMask; RefreshSetup(); }, out bf, out bl);
             Set((RectTransform)all.transform, new Vector2(0.5f, 1), new Vector2(1, 1), new Vector2(-10, -215), new Vector2(490, 80));
-            var none = NewButton(screen, "Desmarcar todos", ColCard, ColAccentDark, 34,
-                () => { enabledMask = 0; RefreshSetup(); });
+            var none = GameBtn(screen, "Desmarcar todos", UiKit.SemiBold, 34, ColAccentDark,
+                () => { enabledMask = 0; RefreshSetup(); }, out bf, out bl);
             Set((RectTransform)none.transform, new Vector2(0.5f, 1), new Vector2(0, 1), new Vector2(10, -215), new Vector2(490, 80));
 
             int n = Punishments.All.Length;
@@ -808,12 +812,15 @@ namespace VSDoku
                 setupRowBg[i] = row.GetComponent<Image>();
 
                 var box = NewImage("Box", row.transform, ColMuted);
+                UiKit.Round(box, 10 * U);
                 Set(box.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(24, 0), new Vector2(50, 50));
                 box.raycastTarget = false;
                 var fill = NewImage("Fill", box.transform, Color.white);
+                UiKit.Round(fill, 8 * U);
                 Set(fill.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(42, 42));
                 fill.raycastTarget = false;
                 var check = NewImage("Check", fill.transform, ColAccent);
+                UiKit.Round(check, 6 * U);
                 Set(check.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(30, 30));
                 check.raycastTarget = false;
                 setupChecks[i] = check;
@@ -822,8 +829,11 @@ namespace VSDoku
                 Stretch(label.rectTransform, new Vector2(0, 0), new Vector2(0.78f, 1), 95, 0);
                 setupLabels[i] = label;
 
-                var tag = NewText(row.transform, "", 24, ColAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-                Stretch(tag.rectTransform, new Vector2(0.72f, 0), new Vector2(1, 1), 0, 24);
+                var chip = NewImage("Chip", row.transform, C("#E3E7FF"));
+                chip.raycastTarget = false;
+                UiKit.Round(chip, 12 * U);
+                Set(chip.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-24, 0), new Vector2(210, 46));
+                var tag = NewText(chip.transform, "", 24, ColAccentDark, TextAnchor.MiddleCenter, FontStyle.Bold);
                 setupTags[i] = tag;
             }
 
@@ -863,9 +873,11 @@ namespace VSDoku
             {
                 bool enabled = Punishments.IsEnabled(enabledMask, i);
                 setupChecks[i].gameObject.SetActive(enabled);
-                setupRowBg[i].color = enabled ? ColCard : C("#E5E7EB");
+                setupRowBg[i].color = enabled ? ColCard : C("#EEF0F5");
                 setupLabels[i].color = enabled ? ColInk : ColMuted;
-                setupTags[i].text = Punishments.InWindow(setupDifficulty, i) ? "en este nivel" : "";
+                bool inWin = Punishments.InWindow(setupDifficulty, i);
+                setupTags[i].text = inWin ? "en este nivel" : "";
+                setupTags[i].transform.parent.gameObject.SetActive(inWin);
             }
             setupStartLabel.text = "Empezar   ·   " + hints + (hints == 1 ? " pista" : " pistas");
         }
