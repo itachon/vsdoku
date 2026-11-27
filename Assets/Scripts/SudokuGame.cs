@@ -1166,6 +1166,7 @@ namespace VSDoku
             difficultyText.text = DifficultyInfo.Name(difficulty);
             timerText.text = TimeStore.Format(elapsed);
             playing = true;
+            fxPlaying = false;
             lockRemaining = 0f;
             blindRemaining = 0f;
             boardCover.SetActive(false);
@@ -1178,7 +1179,7 @@ namespace VSDoku
 
         void SelectCell(int idx)
         {
-            if (!playing) return;
+            if (!playing || fxPlaying) return;
             selected = idx;
             RefreshBoard();
         }
@@ -1385,28 +1386,46 @@ namespace VSDoku
                 struck.Clear();
                 var before = (int[])values.Clone();
                 float elapsedBefore = elapsed;
+                // Lo que se veía antes del castigo (PressNumber ya repintó el tablero con el error).
+                var look = new CellLook[81];
+                for (int i = 0; i < 81; i++)
+                {
+                    var cv = cells[i];
+                    look[i] = new CellLook { Text = cv.value.text, Color = cv.value.color, Font = cv.value.font, Bg = cv.bg.color,
+                                             Notes = values[i] == 0 ? notes[i] : 0 };
+                }
                 fxPlaying = true; // bloquea ya, para que ApplyPunishment pinte el teclado deshabilitado
                 ApplyPunishment(p);
-                var fx = new PunishmentFx
-                {
-                    Kind = p.Kind, Punishment = p,
-                    Cells = new List<int>(struck),
-                    PrevValues = struck.ConvertAll(i => before[i]),
-                    Blind = blindRemaining > 0f,
-                    AddedSeconds = elapsed - elapsedBefore,
-                    Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
-                    CellPos = CellPos, Play = PlaySound, Host = this,
-                    StillLocked = () => lockRemaining > 0f,
-                    StillBlind = () => blindRemaining > 0f,
-                };
+                var fx = MakeFx(p.Kind, new List<int>(struck), struck.ConvertAll(i => before[i]));
+                fx.Punishment = p;
+                fx.AddedSeconds = elapsed - elapsedBefore;
+                fx.PrevLook = look;
                 StartCoroutine(PlayFx(fx));
             }
             else ShowToast("¡Error! (castigos desactivados)", 2.5f, C("#E08A00"));
         }
 
+        PunishmentFx MakeFx(PunishmentKind kind, List<int> cells, List<int> prev) => new PunishmentFx
+        {
+            Kind = kind, Cells = cells, PrevValues = prev, Blind = blindRemaining > 0f,
+            Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
+            CellPos = CellPos, Play = PlaySound, Host = this,
+            StillLocked = () => lockRemaining > 0f,
+            StillBlind = () => blindRemaining > 0f,
+        };
+
+        // Avanza la animación a mano: si el tema lanza una excepción, se registra y el juego se desbloquea igual.
         IEnumerator PlayFx(PunishmentFx fx)
         {
-            yield return Themes.Current.Play(fx);
+            IEnumerator anim = null;
+            try { anim = Themes.Current.Play(fx); } catch (Exception e) { Debug.LogException(e); }
+            while (anim != null)
+            {
+                object step;
+                try { if (!anim.MoveNext()) break; step = anim.Current; }
+                catch (Exception e) { Debug.LogException(e); break; }
+                yield return step;
+            }
             fxPlaying = false;
             RefreshBoard();
         }
@@ -1430,12 +1449,7 @@ namespace VSDoku
             Array.Clear(asLetter, 0, 81);
             UpdateErrorsText();
             RefreshBoard();
-            Themes.Current.OnLettersEnd(new PunishmentFx
-            {
-                Kind = PunishmentKind.Letters, Cells = was, PrevValues = was.ConvertAll(i => values[i]), Blind = blindRemaining > 0f,
-                Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
-                CellPos = CellPos, Play = PlaySound, Host = this,
-            });
+            Themes.Current.OnLettersEnd(MakeFx(PunishmentKind.Letters, was, was.ConvertAll(i => values[i])));
         }
 
         void ApplyPunishment(Punishment p)

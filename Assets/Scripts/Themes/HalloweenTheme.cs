@@ -43,7 +43,7 @@ namespace VSDoku
                 { PunishmentKind.RemoveNumbers, (h, fx) => HalloweenFx.Reaper(fx, h.Digits, h.Palette.User) },
                 { PunishmentKind.BlindRemove, (h, fx) => HalloweenFx.Bats(fx) },
                 { PunishmentKind.LockInput, (h, fx) => HalloweenFx.Chains(fx) },
-                { PunishmentKind.ClearNotes, (h, fx) => HalloweenFx.Ghost(fx) },
+                { PunishmentKind.ClearNotes, (h, fx) => HalloweenFx.Ghost(fx, h.Palette.Muted) },
                 { PunishmentKind.Letters, (h, fx) => HalloweenFx.Witch(fx) },
                 { PunishmentKind.NewPuzzle, (h, fx) => HalloweenFx.Whirl(fx) },
                 { PunishmentKind.ResetBoard, (h, fx) => HalloweenFx.Storm(fx, h.Digits, h.Palette.User) },

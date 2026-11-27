@@ -56,8 +56,9 @@ namespace VSDoku
             // Recortado al tablero: la diagonal por 'centre' entra y sale por sus bordes.
             AddSlash(root, Clip(centre, -dir, bc, half), Clip(centre, dir, bc, half), 14f, slashes);
             foreach (int i in cells) AddSlash(root, fx.CellPos(i) - dir * step * 0.6f, fx.CellPos(i) + dir * step * 0.6f, 9f, slashes);
-            var slashAlpha = new List<Graphic>();
-            foreach (var s in slashes) slashAlpha.AddRange(s.rt.GetComponentsInChildren<Graphic>());
+            var slashAlpha = new List<(Graphic g, float a)>(); // alfa pleno de cada trazo: el brillo va a 0,45
+            foreach (var s in slashes)
+                foreach (var g in s.rt.GetComponentsInChildren<Graphic>()) slashAlpha.Add((g, g.name == "Glow" ? 0.45f : 1f));
 
             // Parca: guadaña detrás, cuerpo delante; la mano sujeta la guadaña.
             float H = step * 5f, W = H * 182f / 256f;
@@ -91,7 +92,7 @@ namespace VSDoku
 
                 float draw = Ease(Seg(t, 0.55f, 0.66f)), fade = 1f - Seg(t, 0.7f, 0.85f);
                 foreach (var s in slashes) s.rt.sizeDelta = new Vector2(s.len * draw, s.rt.sizeDelta.y);
-                foreach (var g in slashAlpha) { var c = g.color; c.a = g is Image im && im.name == "Glow" ? 0.45f * fade : fade; g.color = c; }
+                foreach (var (g, a) in slashAlpha) { var c = g.color; c.a = a * fade; g.color = c; }
 
                 float f = t < 0.64f ? Seg(t, 0.6f, 0.64f) : 1f - Seg(t, 0.64f, 0.82f);
                 flash.color = new Color(flashCol.r, flashCol.g, flashCol.b, 0.4f * f);
@@ -289,9 +290,10 @@ namespace VSDoku
         }
 
         // ------------------------------------------------------------------
-        //  Fantasma (notas borradas): cruza el tablero dejando una estela de humo. 1,3 s.
+        //  Fantasma (notas borradas): cruza el tablero dejando una estela de humo; las notas de cada casilla
+        //  (ya borradas del tablero, se pintan encima) se van con él como humo cuando pasa. ~1,3 s.
         // ------------------------------------------------------------------
-        public static IEnumerator Ghost(PunishmentFx fx)
+        public static IEnumerator Ghost(PunishmentFx fx, Color noteColor)
         {
             var root = Root("Ghost", fx);
             Board(fx, out var bc, out float step, out _);
@@ -299,6 +301,27 @@ namespace VSDoku
             float H = step * 2.4f, W = H * 220f / 256f;
             var smoke = SudokuGame.NewRect("Smoke", root);
             SudokuGame.Stretch(smoke);
+
+            // Notas de antes, con la misma disposición 3×3 que el tablero.
+            float ratio = fx.Board.lossyScale.x / fx.FxLayer.lossyScale.x;
+            var noted = new List<(RectTransform rt, CanvasGroup cg, Vector2 at, float left)>();
+            for (int i = 0; i < 81 && !fx.Blind && fx.PrevLook != null; i++)
+            {
+                int mask = fx.PrevLook[i].Notes;
+                var cell = fx.Board.Find("Cell" + i) as RectTransform;
+                if (mask == 0 || cell == null) continue;
+                var g = SudokuGame.NewRect("Notes", root);
+                SudokuGame.Set(g, Mid, Mid, fx.CellPos(i), cell.rect.size);
+                g.localScale = Vector3.one * ratio;
+                float s = cell.rect.width / 3f;
+                for (int n = 1; n <= 9; n++)
+                {
+                    if ((mask & (1 << n)) == 0) continue;
+                    var t = Txt(g, n.ToString(), UiKit.Body, 26, noteColor);
+                    SudokuGame.Set(t.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2((n - 1) % 3 * s, -((n - 1) / 3) * s), new Vector2(s, s));
+                }
+                noted.Add((g, g.gameObject.AddComponent<CanvasGroup>(), fx.CellPos(i), -1f));
+            }
             var ghost = Img(root, "ghost", new Vector2(W, H));
             var from = new Vector2(layer.xMin - W, bc.y + step);
             var to = new Vector2(layer.xMax + W, bc.y - step);
@@ -306,8 +329,8 @@ namespace VSDoku
             var puffs = new List<(Image img, float born, Vector2 at)>();
             fx.Play(Whoosh);
 
-            const float T = 1.3f, cross = 1.0f;
-            float next = 0f;
+            const float cross = 1.0f, fade = 0.4f, puffLife = 0.55f;
+            float T = 1.3f, next = 0f;
             for (float t = 0f; t < T && !Gone(fx); t += Time.unscaledDeltaTime)
             {
                 var p = Vector2.Lerp(from, to, Ease(Seg(t, 0f, cross)));
@@ -315,18 +338,27 @@ namespace VSDoku
                 ghost.rectTransform.anchoredPosition = p;
                 ghost.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * 9f + 1f) * 8f);
                 for (; t < cross && t >= next; next += 0.035f)
+                    puffs.Add(Puff(smoke, p + new Vector2(-W * 0.3f, -H * 0.2f) + Random.insideUnitCircle * step * 0.2f, step, t));
+                for (int k = 0; k < noted.Count; k++)
                 {
-                    float size = step * Random.Range(0.5f, 0.8f);
-                    var img = SudokuGame.NewImage("Puff", smoke, Color.clear);
-                    img.raycastTarget = false;
-                    UiKit.Round(img, size * 0.5f);
-                    var at = p + new Vector2(-W * 0.3f, -H * 0.2f) + Random.insideUnitCircle * step * 0.2f;
-                    SudokuGame.Set(img.rectTransform, Mid, Mid, at, Vector2.one * size);
-                    puffs.Add((img, t, at));
+                    var nd = noted[k];
+                    if (nd.left < 0f && p.x >= nd.at.x)
+                    {
+                        // El fantasma pasa por la casilla: sus notas se deshacen en humo.
+                        nd.left = t;
+                        noted[k] = nd;
+                        for (int q = 0; q < 3; q++) puffs.Add(Puff(smoke, nd.at + Random.insideUnitCircle * step * 0.3f, step, t));
+                        T = Mathf.Max(T, t + puffLife);
+                    }
+                    if (nd.left < 0f) continue;
+                    float a = Seg(t, nd.left, nd.left + fade);
+                    nd.rt.anchoredPosition = nd.at + Vector2.up * step * 0.6f * a;
+                    nd.rt.localScale = Vector3.one * ratio * (1f + 0.4f * a);
+                    nd.cg.alpha = 1f - a;
                 }
                 foreach (var pf in puffs)
                 {
-                    float a = Seg(t, pf.born, pf.born + 0.55f);
+                    float a = Seg(t, pf.born, pf.born + puffLife);
                     pf.img.rectTransform.anchoredPosition = pf.at + Vector2.up * step * 0.5f * a;
                     pf.img.rectTransform.localScale = Vector3.one * (1f + 1.5f * a);
                     pf.img.color = new Color(smokeCol.r, smokeCol.g, smokeCol.b, 0.55f * (1f - a));
@@ -334,6 +366,17 @@ namespace VSDoku
                 yield return null;
             }
             Object.Destroy(root.gameObject);
+        }
+
+        // Bocanada de humo; el bucle del fantasma la hace subir, crecer y desvanecerse desde 'born'.
+        static (Image img, float born, Vector2 at) Puff(RectTransform smoke, Vector2 at, float step, float born)
+        {
+            float size = step * Random.Range(0.5f, 0.8f);
+            var img = SudokuGame.NewImage("Puff", smoke, Color.clear);
+            img.raycastTarget = false;
+            UiKit.Round(img, size * 0.5f);
+            SudokuGame.Set(img.rectTransform, Mid, Mid, at, Vector2.one * size);
+            return (img, born, at);
         }
 
         // ------------------------------------------------------------------
@@ -465,7 +508,9 @@ namespace VSDoku
 
         // ------------------------------------------------------------------
         //  Remolino (sudoku nuevo): las casillas reales giran como cartas (escala X 1→0→1) en espiral desde el centro.
-        //  Son objetos vivos del tablero: en cualquier salida vuelven a escala 1.
+        //  Cada casilla muestra lo de antes hasta que su giro pasa de canto; entonces aparece lo nuevo.
+        //  Son objetos vivos del tablero: en cualquier salida vuelven a escala 1 y a su contenido nuevo
+        //  (si la corrutina se corta, el RefreshBoard de la partida siguiente lo repinta todo).
         // ------------------------------------------------------------------
         public static IEnumerator Whirl(PunishmentFx fx)
         {
@@ -473,25 +518,48 @@ namespace VSDoku
             for (int i = 0; i < 81; i++) order.Add(i);
             order.Sort((a, b) => SpiralKey(a).CompareTo(SpiralKey(b)));
             const float window = 0.75f, flip = 0.36f;
-            var cells = new List<(RectTransform rt, float at, Vector3 pos, float shift)>();
+            var cells = new List<(RectTransform rt, float at, Vector3 pos, float shift, CellLook now)>();
             for (int j = 0; j < order.Count; j++)
             {
                 var rt = fx.Board.Find("Cell" + order[j]) as RectTransform;
+                if (rt == null) continue;
                 // Gira sobre su centro aunque el pivote de la casilla esté en la esquina.
-                if (rt != null) cells.Add((rt, j * window / (order.Count - 1), rt.localPosition, (0.5f - rt.pivot.x) * rt.rect.width));
+                cells.Add((rt, j * window / (order.Count - 1), rt.localPosition, (0.5f - rt.pivot.x) * rt.rect.width, Look(rt)));
+                if (fx.PrevLook != null) Show(rt, fx.PrevLook[order[j]]);
             }
+            var swapped = new bool[cells.Count];
             fx.Play(Shuffle);
             for (float t = 0f; t < window + flip && !Gone(fx); t += Time.unscaledDeltaTime)
             {
-                foreach (var c in cells)
+                for (int k = 0; k < cells.Count; k++)
                 {
-                    float sx = Mathf.Abs(Mathf.Cos(Seg(t, c.at, c.at + flip) * Mathf.PI));
+                    var c = cells[k];
+                    float f = Seg(t, c.at, c.at + flip);
+                    if (!swapped[k] && f >= 0.5f) { swapped[k] = true; Show(c.rt, c.now); }
+                    float sx = Mathf.Abs(Mathf.Cos(f * Mathf.PI));
                     c.rt.localScale = new Vector3(sx, 1f, 1f);
                     c.rt.localPosition = c.pos + Vector3.right * c.shift * (1f - sx);
                 }
                 yield return null;
             }
-            foreach (var c in cells) { c.rt.localScale = Vector3.one; c.rt.localPosition = c.pos; }
+            foreach (var c in cells) { Show(c.rt, c.now); c.rt.localScale = Vector3.one; c.rt.localPosition = c.pos; }
+        }
+
+        // Casilla viva: hijo 0 = número; hijos 1-9 = notas (se crean al primer uso).
+        static CellLook Look(RectTransform cell)
+        {
+            var v = cell.GetChild(0).GetComponent<Text>();
+            int notes = 0;
+            for (int n = 1; n <= 9 && cell.childCount > 9; n++) if (cell.GetChild(n).gameObject.activeSelf) notes |= 1 << n;
+            return new CellLook { Text = v.text, Color = v.color, Font = v.font, Bg = cell.GetComponent<Image>().color, Notes = notes };
+        }
+
+        static void Show(RectTransform cell, CellLook l)
+        {
+            var v = cell.GetChild(0).GetComponent<Text>();
+            v.text = l.Text; v.color = l.Color; v.font = l.Font;
+            cell.GetComponent<Image>().color = l.Bg;
+            for (int n = 1; n <= 9 && cell.childCount > 9; n++) cell.GetChild(n).gameObject.SetActive((l.Notes & (1 << n)) != 0);
         }
 
         // Anillo (distancia al centro) y, dentro del anillo, ángulo: recorrido en espiral.
@@ -504,9 +572,11 @@ namespace VSDoku
         }
 
         // ------------------------------------------------------------------
-        //  Tormenta (tablero reiniciado): un rayo por cada número perdido, que estalla en chispas; trueno.
-        //  Escalonado para caber en ~1,25 s aunque se pierdan muchos números.
+        //  Tormenta (tablero reiniciado): cada número perdido estalla; hasta MaxBolts rayos con chispas,
+        //  repartidos entre ellos; trueno. Escalonado para caber en ~1,25 s aunque se pierdan muchos números.
         // ------------------------------------------------------------------
+        public const int MaxBolts = 12;
+
         public static IEnumerator Storm(PunishmentFx fx, Font digits, Color ink)
         {
             var root = Root("Storm", fx);
@@ -523,6 +593,7 @@ namespace VSDoku
             for (int k = hits.Count - 1; k > 0; k--) { int j = Random.Range(0, k + 1); var tmp = hits[k]; hits[k] = hits[j]; hits[j] = tmp; }
 
             int n = hits.Count;
+            int every = Mathf.CeilToInt(n / (float)MaxBolts); // ya barajados: uno de cada 'every' lleva rayo y chispas
             float stagger = Mathf.Min(0.07f, 0.6f / n);
             const float life = 0.25f, burst = 0.4f;
             float T = (n - 1) * stagger + life + burst;
@@ -536,13 +607,14 @@ namespace VSDoku
                 for (; started < n && t >= started * stagger; started++)
                 {
                     var h = hits[started];
-                    bolts[started] = LightningFx.MakeBolt(root, h.pos);
+                    bool bolt = started % every == 0;
+                    if (bolt) bolts[started] = LightningFx.MakeBolt(root, h.pos);
                     if (h.value > 0)
                     {
                         nums[started] = Txt(root, h.value.ToString(), digits, 64, ink);
                         SudokuGame.Set(nums[started].rectTransform, Mid, Mid, h.pos, Vector2.one * step);
                     }
-                    for (int s = 0; s < 5; s++)
+                    for (int s = 0; bolt && s < 5; s++)
                     {
                         float a = (s + Random.value * 0.6f) * Mathf.PI * 2f / 5f;
                         var sp = Img(root, "spark", Vector2.one * step * 0.4f);

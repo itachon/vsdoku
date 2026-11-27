@@ -19,5 +19,15 @@ namespace VSDoku
         public MonoBehaviour Host;
         public Func<bool> StillLocked;
         public Func<bool> StillBlind;
+        public CellLook[] PrevLook;   // aspecto de las 81 casillas justo antes del castigo (null en el fin de «letras»)
+    }
+
+    /// <summary>Lo que mostraba una casilla: número (texto, color, fuente), fondo y notas visibles.</summary>
+    public struct CellLook
+    {
+        public string Text;
+        public Color Color, Bg;
+        public Font Font;
+        public int Notes; // máscara de notas visibles (bit n = nota n)
     }
 }

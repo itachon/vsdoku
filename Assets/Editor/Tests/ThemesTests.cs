@@ -70,4 +70,20 @@ public class ThemesTests
         foreach (PunishmentKind k in System.Enum.GetValues(typeof(PunishmentKind)))
             Assert.IsTrue(h.Handles(k), k.ToString());
     }
+
+    // Compensación (castigo que solo sumó tiempo, sin casillas): en Halloween va el reloj de arena.
+    [Test] public void HalloweenCompensationPlaysHourglass()
+    {
+        var fx = new PunishmentFx { Kind = PunishmentKind.RemoveNumbers, Cells = new System.Collections.Generic.List<int>(), AddedSeconds = 20f };
+        StringAssert.Contains("Hourglass", new HalloweenTheme().Play(fx).GetType().Name);
+    }
+
+    [Test] public void ClassicAlwaysPlaysLightning()
+    {
+        foreach (PunishmentKind k in System.Enum.GetValues(typeof(PunishmentKind)))
+        {
+            var fx = new PunishmentFx { Kind = k, Cells = new System.Collections.Generic.List<int>() };
+            Assert.AreEqual(typeof(LightningFx), new ClassicTheme().Play(fx).GetType().DeclaringType, k.ToString());
+        }
+    }
 }
