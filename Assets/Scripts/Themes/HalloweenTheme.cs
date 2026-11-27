@@ -59,6 +59,7 @@ namespace VSDoku
             return anims.TryGetValue(fx.Kind, out var a) ? a(this, fx) : LightningFx.Play(fx);
         }
 
-        public override void OnLettersEnd(PunishmentFx fx) => fx.Host.StartCoroutine(HalloweenFx.Unspell(fx));
+        // Con el tablero oculto no se marcan casillas: los huecos delatarían las borradas.
+        public override void OnLettersEnd(PunishmentFx fx) { if (!fx.Blind) fx.Host.StartCoroutine(HalloweenFx.Unspell(fx)); }
     }
 }

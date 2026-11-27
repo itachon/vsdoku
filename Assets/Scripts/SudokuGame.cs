@@ -1106,6 +1106,14 @@ namespace VSDoku
             fxPlaying = false;
             boardRect.anchoredPosition = BoardPos;
             foreach (Transform c in boltRoot) Destroy(c.gameObject);
+            // Objetos vivos que un tema puede estar animando (casillas, cronómetro): a su estado construido.
+            for (int i = 0; i < 81; i++)
+            {
+                cells[i].rect.localScale = Vector3.one;
+                cells[i].rect.anchoredPosition = new Vector2(BoardPad + CellOffset(i % 9), -(BoardPad + CellOffset(i / 9)));
+            }
+            timerText.color = ColInk;
+            timerText.rectTransform.anchoredPosition = new Vector2(-40, -30);
             StartCoroutine(StartNewGameRoutine(d));
         }
 
@@ -1424,7 +1432,7 @@ namespace VSDoku
             RefreshBoard();
             Themes.Current.OnLettersEnd(new PunishmentFx
             {
-                Kind = PunishmentKind.Letters, Cells = was, PrevValues = was.ConvertAll(i => values[i]),
+                Kind = PunishmentKind.Letters, Cells = was, PrevValues = was.ConvertAll(i => values[i]), Blind = blindRemaining > 0f,
                 Board = boardRect, FxLayer = boltRoot, Keypad = keypadArea, Timer = timerText.rectTransform,
                 CellPos = CellPos, Play = PlaySound, Host = this,
             });

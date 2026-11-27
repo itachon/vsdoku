@@ -373,9 +373,10 @@ namespace VSDoku
 
             var violet = ThemePalette.C("#A78BFA");
             int n = targets.Count;
-            float stagger = n > 1 ? Mathf.Min(0.05f, 0.45f / (n - 1)) : 0f;
+            // Peor caso 0,3 + 0,4 + 0,3 + 0,3 + 0,15 = 1,45 s (tope del spec: 1,5 s).
+            float stagger = n > 1 ? Mathf.Min(0.05f, 0.4f / (n - 1)) : 0f;
             const float start = 0.3f, flight = 0.3f, pop = 0.3f;
-            float T = start + Mathf.Max(0, n - 1) * stagger + flight + pop + 0.2f;
+            float T = start + Mathf.Max(0, n - 1) * stagger + flight + pop + 0.15f;
             var sparks = new Image[n];
             var bursts = new Image[n];
             var wandFlash = Img(root, "spark", Vector2.one * step);
