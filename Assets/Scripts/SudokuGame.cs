@@ -48,12 +48,12 @@ namespace VSDoku
     {
         // ---------- Paleta ----------
         static Color C(string hex) { Color c; ColorUtility.TryParseHtmlString(hex, out c); return c; }
-        static readonly Color ColBg = C("#F3F5F9");
-        static readonly Color ColInk = C("#1F2937");
-        static readonly Color ColMuted = C("#6B7280");
-        static readonly Color ColAccent = C("#3B6FE0");
-        static readonly Color ColAccentDark = C("#2B55B5");
-        static readonly Color ColCard = C("#FFFFFF");
+        static readonly Color ColBg = UiKit.Bg;
+        static readonly Color ColInk = UiKit.Ink;
+        static readonly Color ColMuted = UiKit.Muted;
+        static readonly Color ColAccent = UiKit.Accent;
+        static readonly Color ColAccentDark = UiKit.AccentDark;
+        static readonly Color ColCard = UiKit.Card;
         static readonly Color ColGrid = C("#1F2937");
         static readonly Color ColCell = C("#FFFFFF");
         static readonly Color ColRelated = C("#E6ECF8");
@@ -62,7 +62,7 @@ namespace VSDoku
         static readonly Color ColWrongBg = C("#FBD5D5");
         static readonly Color ColWrong = C("#D12F2F");
         static readonly Color ColUser = C("#2B55B5");
-        static readonly Color ColGood = C("#1E9E5A");
+        static readonly Color ColGood = UiKit.Good;
 
         const string SaveKey = "saved_game";
         const float RefW = 1080f, RefH = 1750f;
@@ -172,7 +172,7 @@ namespace VSDoku
             Application.targetFrameRate = 60;
             Screen.orientation = ScreenOrientation.Portrait;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = UiKit.Body;
 
             var cam = Camera.main;
             if (cam != null)
@@ -1703,17 +1703,17 @@ namespace VSDoku
         }
 
         Text NewText(Transform parent, string s, int size, Color color,
-                     TextAnchor anchor = TextAnchor.MiddleCenter, FontStyle style = FontStyle.Normal)
+                     TextAnchor anchor = TextAnchor.MiddleCenter, FontStyle style = FontStyle.Normal, Font f = null)
         {
             var rt = NewRect("Text", parent);
             Stretch(rt);
             var t = rt.gameObject.AddComponent<Text>();
-            t.font = font;
+            t.font = f ?? (style == FontStyle.Bold ? UiKit.Bold : UiKit.Body);
             t.text = s;
             t.fontSize = size;
             t.color = color;
             t.alignment = anchor;
-            t.fontStyle = style;
+            t.fontStyle = FontStyle.Normal; // el peso viene de la fuente
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.raycastTarget = false;
@@ -1723,6 +1723,7 @@ namespace VSDoku
         Button NewButton(Transform parent, string label, Color bg, Color fg, int fontSize, UnityAction onClick)
         {
             var img = NewImage("Button", parent, bg);
+            UiKit.Round(img, 16 * 2.77f);
             var btn = img.gameObject.AddComponent<Button>();
             btn.targetGraphic = img;
             var cb = btn.colors;
@@ -1733,7 +1734,7 @@ namespace VSDoku
             cb.disabledColor = new Color(0.75f, 0.75f, 0.75f, 0.5f);
             btn.colors = cb;
             btn.onClick.AddListener(onClick);
-            NewText(img.transform, label, fontSize, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            NewText(img.transform, label, fontSize, fg, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.SemiBold);
             return btn;
         }
     }
