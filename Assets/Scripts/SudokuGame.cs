@@ -180,8 +180,12 @@ namespace VSDoku
             BuildAudio();
             enabledMask = PlayerPrefs.GetInt(MaskKey, Punishments.AllMask) & Punishments.AllMask;
             BuildUI();
-            ShowMenu();
+            Account.SignInFinished += OnSignInFinished;
+            ShowLogin(true);
+            RestoreSession();
         }
+
+        void OnDestroy() { Account.SignInFinished -= OnSignInFinished; }
 
         // Todo lo que depende del tema; RebuildUI lo repite al cambiar de tema.
         void BuildUI()
@@ -202,6 +206,7 @@ namespace VSDoku
             BuildStars();
             BuildLightning();
             BuildLoading();
+            BuildLogin();
         }
 
         /// <summary>Destruye y vuelve a construir toda la interfaz con el tema actual y vuelve al menú.</summary>
@@ -225,7 +230,7 @@ namespace VSDoku
             struck.Clear();
             starsActive = flashing = fxPlaying = false;
             BuildUI();
-            ShowMenu();
+            if (Account.IsSignedIn) ShowMenu(); else ShowLogin(false);
         }
 
         // Solo se llama desde el menú (las tarjetas de tema viven ahí).
@@ -533,6 +538,18 @@ namespace VSDoku
                     Bar(fill.transform, new Vector2(0, 0.5f), new Vector2(33 + k * 33.5f, -24), new Vector2(10 * U, 4 * U),
                         hard ? Pal.DangerText : k <= i ? ColAccent : UiKit.Border, 2 * U, 0f);
             }
+
+            // Cuenta: cerrar sesión y eliminar la cuenta (requisito de Unity Player Accounts).
+            SectionLabel(box, "CUENTA");
+            var acc = NewRect("Account", box);
+            Fixed(acc.gameObject, 48 * U);
+            var al = acc.gameObject.AddComponent<HorizontalLayoutGroup>();
+            al.spacing = 8 * U;
+            al.childControlWidth = true; al.childControlHeight = true;
+            al.childForceExpandWidth = true; al.childForceExpandHeight = true;
+            Image af; Text at;
+            GameBtn(acc, "Cerrar sesión", UiKit.SemiBold, 36, ColAccentDark, SignOut, out af, out at);
+            GameBtn(acc, "Eliminar cuenta", UiKit.SemiBold, 36, ColMuted, () => Application.OpenURL(Account.DeleteAccountUrl), out af, out at);
         }
 
         // Colores propios de cada tarjeta de tema (relleno, texto), como los pasteles de las variantes.
@@ -884,6 +901,101 @@ namespace VSDoku
             winOverlay.SetActive(false);
         }
 
+        // =====================================================================
+        //  Inicio de sesión (obligatorio): Unity Player Accounts con correo, Google o Apple
+        // =====================================================================
+        GameObject loginScreen;
+        Button loginButton;
+        Text loginStatus;
+        bool signingIn;
+
+        void BuildLogin()
+        {
+            var screen = NewScreen("Login");
+            loginScreen = screen.gameObject;
+            var bg = screen.gameObject.AddComponent<Image>(); // tapa y bloquea lo que haya debajo
+            bg.color = ColBg;
+
+            var title = NewText(screen, "SUDOKU", 140, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            Set(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 360), new Vector2(960, 190));
+            var sub = NewText(screen, "Inicia sesión para jugar", 44, ColMuted, TextAnchor.MiddleCenter);
+            Set(sub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(960, 70));
+
+            loginButton = NewButton(screen, "Iniciar sesión", Pal.Continue, Color.white, 48, StartSignIn);
+            loginButton.GetComponentInChildren<Text>().font = UiKit.SemiBold;
+            Set((RectTransform)loginButton.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(760, 150));
+
+            var how = NewText(screen, "Con tu correo, Google o Apple", 36, ColMuted, TextAnchor.MiddleCenter);
+            Set(how.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -80), new Vector2(960, 60));
+
+            loginStatus = NewText(screen, "", 38, ColInk, TextAnchor.MiddleCenter);
+            Set(loginStatus.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(960, 120));
+
+            var privacy = NewText(screen, "Privacidad y datos: " + Account.PrivacyEmail, 28, ColMuted, TextAnchor.MiddleCenter);
+            Set(privacy.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1000, 50));
+
+            loginScreen.SetActive(false);
+        }
+
+        // 'restoring' = comprobando la sesión guardada al abrir la app (el botón espera).
+        void ShowLogin(bool restoring)
+        {
+            playing = false;
+            HideAll();
+            loginScreen.SetActive(true);
+            loginStatus.text = restoring ? "Comprobando sesión…" : "";
+            loginButton.interactable = !restoring && !signingIn;
+        }
+
+        async void RestoreSession()
+        {
+            bool ok = await Account.TryRestoreAsync();
+            if (this == null) return; // la app se cerró mientras tanto
+            if (ok) ShowMenu();
+            else ShowLogin(false);
+        }
+
+        async void StartSignIn()
+        {
+            if (signingIn) return;
+            signingIn = true;
+            loginButton.interactable = false;
+            loginStatus.text = "Abriendo el inicio de sesión…";
+            await Account.StartSignInAsync(); // el resultado llega por OnSignInFinished
+        }
+
+        void OnSignInFinished(bool ok, string error)
+        {
+            signingIn = false;
+            if (this == null || loginScreen == null) return;
+            if (ok) { ShowMenu(); return; }
+            loginButton.interactable = true;
+            loginStatus.text = error;
+        }
+
+        // Al volver del navegador sin terminar el login, el botón vuelve a estar disponible.
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus || !signingIn || loginScreen == null || !loginScreen.activeSelf) return;
+            StartCoroutine(ReleaseLoginButton());
+        }
+
+        IEnumerator ReleaseLoginButton()
+        {
+            yield return new WaitForSecondsRealtime(3f); // margen para que llegue el resultado del login
+            if (!signingIn || Account.IsSignedIn) yield break;
+            signingIn = false;
+            loginButton.interactable = true;
+            loginStatus.text = "";
+        }
+
+        void SignOut()
+        {
+            SaveIfPlaying();
+            Account.SignOut();
+            ShowLogin(false);
+        }
+
         void BuildLoading()
         {
             var overlay = NewImage("Loading", safeRoot, new Color(ColBg.r, ColBg.g, ColBg.b, 0.95f));
@@ -1071,10 +1183,12 @@ namespace VSDoku
             setupScreen.SetActive(false);
             winOverlay.SetActive(false);
             loadingOverlay.SetActive(false);
+            loginScreen.SetActive(false);
         }
 
         void ShowMenu()
         {
+            if (!Account.IsSignedIn) { ShowLogin(false); return; }
             playing = false;
             HideAll();
             menuScreen.SetActive(true);
@@ -1324,7 +1438,7 @@ namespace VSDoku
                     if (selVal != 0 && v == selVal) bg = ColSame;
                     if (i == selected) bg = ColSelected;
                 }
-                if (wrong && i != selected) bg = ColWrongBg;
+                if (wrong) bg = ColWrongBg; // también en la casilla seleccionada, para que el error se vea
                 if (Time.unscaledTime < flashUntil[i]) bg = ColFlash;
                 cv.bg.color = bg;
 
@@ -1466,7 +1580,8 @@ namespace VSDoku
                 case PunishmentKind.RemoveGivens:
                 {
                     var pool = new List<int>();
-                    for (int i = 0; i < 81; i++) if (givens[i] != 0) pool.Add(i);
+                    // No se borran pistas que delatan un error del jugador: sin ellas el error dejaría de verse.
+                    for (int i = 0; i < 81; i++) if (givens[i] != 0 && !ExposesMistake(i)) pool.Add(i);
                     for (int k = pool.Count - 1; k > 0; k--)
                     {
                         int j = UnityEngine.Random.Range(0, k + 1);
@@ -1591,18 +1706,12 @@ namespace VSDoku
 
                 case PunishmentKind.NewPuzzle:
                 {
-                    // Números que puso el jugador (bien o mal): se intentan conservar todos;
-                    // si no encajan en ningún sudoku, se conservan solo los correctos.
+                    // Solo se conservan los números correctos del jugador: si se conservaran los
+                    // erróneos, el sudoku nuevo se construiría a su alrededor y el error pasaría a ser correcto.
                     var keep = new int[81];
                     for (int i = 0; i < 81; i++)
-                        if (givens[i] == 0 && values[i] != 0) keep[i] = values[i];
+                        if (givens[i] == 0 && values[i] != 0 && !IsWrong(i)) keep[i] = values[i];
                     var np = SudokuPuzzle.GenerateAround(difficulty, keep);
-                    if (np == null)
-                    {
-                        for (int i = 0; i < 81; i++)
-                            if (keep[i] != 0 && IsWrong(i)) keep[i] = 0;
-                        np = SudokuPuzzle.GenerateAround(difficulty, keep);
-                    }
                     if (np == null)
                     {
                         elapsed += 60;
@@ -1651,6 +1760,19 @@ namespace VSDoku
         {
             if (values[i] == 0 || givens[i] != 0) return false;
             return relaxed ? Conflicts(i) : values[i] != solution[i];
+        }
+
+        // ¿La pista g repite número con algún error del jugador en su fila, columna o caja?
+        bool ExposesMistake(int g)
+        {
+            int r = g / 9, c = g % 9;
+            for (int k = 0; k < 81; k++)
+            {
+                if (k == g || values[k] != givens[g] || !IsWrong(k)) continue;
+                int kr = k / 9, kc = k % 9;
+                if (kr == r || kc == c || (kr / 3 == r / 3 && kc / 3 == c / 3)) return true;
+            }
+            return false;
         }
 
         bool Conflicts(int i)

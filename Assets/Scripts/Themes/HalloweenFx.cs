@@ -37,8 +37,9 @@ namespace VSDoku
             {
                 var cut = SudokuGame.NewRect("Cut", root);
                 SudokuGame.Set(cut, Mid, Mid, fx.CellPos(cells[k]), new Vector2(step, step));
-                var top = Half(cut, digits, ink, fx.PrevValues[k], step, true);
-                var bot = Half(cut, digits, ink, fx.PrevValues[k], step, false);
+                var col = PrevColor(fx, cells[k], ink);
+                var top = Half(cut, digits, col, fx.PrevValues[k], step, true);
+                var bot = Half(cut, digits, col, fx.PrevValues[k], step, false);
                 halves.Add((top, bot, top.gameObject.AddComponent<CanvasGroup>(), bot.gameObject.AddComponent<CanvasGroup>()));
             }
 
@@ -545,6 +546,10 @@ namespace VSDoku
             foreach (var c in cells) { Show(c.rt, c.now); c.rt.localScale = Vector3.one; c.rt.localPosition = c.pos; }
         }
 
+        // Color con que se veía la casilla antes del castigo (rojo si era un error); 'fallback' si no se sabe.
+        static Color PrevColor(PunishmentFx fx, int cell, Color fallback)
+            => fx.PrevLook != null ? fx.PrevLook[cell].Color : fallback;
+
         // Casilla viva: hijo 0 = número; hijos 1-9 = notas (se crean al primer uso).
         static CellLook Look(RectTransform cell)
         {
@@ -587,9 +592,9 @@ namespace VSDoku
             flash.raycastTarget = false;
             var basePos = fx.Board.anchoredPosition;
 
-            var hits = new List<(Vector2 pos, int value)>();
-            if (!fx.Blind) for (int k = 0; k < fx.Cells.Count; k++) hits.Add((fx.CellPos(fx.Cells[k]), fx.PrevValues[k]));
-            while (hits.Count < 3) hits.Add((fx.CellPos(Random.Range(0, 81)), 0));
+            var hits = new List<(Vector2 pos, int value, Color col)>();
+            if (!fx.Blind) for (int k = 0; k < fx.Cells.Count; k++) hits.Add((fx.CellPos(fx.Cells[k]), fx.PrevValues[k], PrevColor(fx, fx.Cells[k], ink)));
+            while (hits.Count < 3) hits.Add((fx.CellPos(Random.Range(0, 81)), 0, ink));
             for (int k = hits.Count - 1; k > 0; k--) { int j = Random.Range(0, k + 1); var tmp = hits[k]; hits[k] = hits[j]; hits[j] = tmp; }
 
             int n = hits.Count;
@@ -611,7 +616,7 @@ namespace VSDoku
                     if (bolt) bolts[started] = LightningFx.MakeBolt(root, h.pos);
                     if (h.value > 0)
                     {
-                        nums[started] = Txt(root, h.value.ToString(), digits, 64, ink);
+                        nums[started] = Txt(root, h.value.ToString(), digits, 64, h.col);
                         SudokuGame.Set(nums[started].rectTransform, Mid, Mid, h.pos, Vector2.one * step);
                     }
                     for (int s = 0; bolt && s < 5; s++)
