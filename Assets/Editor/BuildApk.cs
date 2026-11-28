@@ -6,6 +6,10 @@ public static class BuildApk
 {
     public static void Build()
     {
+        EditorPrefs.SetBool("JdkUseEmbedded", true);
+        EditorPrefs.SetBool("AndroidSdkUseEmbedded", true);
+        EditorPrefs.SetBool("AndroidNdkUseEmbedded", true);
+        EditorPrefs.SetBool("GradleUseEmbedded", true);
         EditorUserBuildSettings.buildAppBundle = false;
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
