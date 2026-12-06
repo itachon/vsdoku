@@ -4,16 +4,18 @@ using VSDoku;
 
 public class GameVariantsTests
 {
-    [Test] public void HasNineVariantsInOrder()
+    [Test] public void HasElevenVariantsInOrder()
     {
-        Assert.AreEqual(9, GameVariants.All.Length);
+        Assert.AreEqual(11, GameVariants.All.Length);
         Assert.AreEqual("clasico", GameVariants.All[0].Id);
         Assert.AreEqual("murdoku", GameVariants.All[2].Id);
         Assert.AreEqual("sudokux", GameVariants.All[8].Id);
+        Assert.AreEqual("meowdoku", GameVariants.All[9].Id);
+        Assert.AreEqual("kenken", GameVariants.All[10].Id);
     }
 
-    [Test] public void OnlyClassicEnabled()
-        => Assert.IsTrue(GameVariants.All.Count(v => v.Enabled) == 1 && GameVariants.All[0].Enabled);
+    [Test] public void OnlyFinishedGamesEnabled()
+        => CollectionAssert.AreEqual(new[] { "clasico", "murdoku", "kakuro", "meowdoku", "kenken" }, GameVariants.All.Where(v => v.Enabled).Select(v => v.Id).ToArray());
 
     [Test] public void EveryVariantHasIcon()
     {

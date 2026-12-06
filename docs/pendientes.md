@@ -32,7 +32,7 @@ Estado a 27-11-2026.
 Requisito para cobrar pagos y ganar con anuncios.
 
 - [ ] Crear la cuenta de **Google Play Console** (pago único de 25 USD y verificación de identidad).
-- [ ] Crear la app con el paquete `com.vsdoku.sudoku`.
+- [ ] Crear la app con el paquete `com.araucadev.versudoku`.
 - [ ] Crear una **clave de firma de publicación** (keystore) y configurarla en Unity. El APK actual va firmado con la clave de depuración, que Google Play no acepta.
 - [ ] Cambiar el build a **AAB** (Android App Bundle), formato que exige Google Play.
 - [ ] Subir la primera versión al canal de **pruebas internas**.
@@ -98,10 +98,20 @@ En Android, Google obliga a usar su sistema de pagos para contenido digital (com
 
 ## 5. Otros pendientes técnicos
 
-- [ ] Pasar los **tiempos guardados** (ahora en `PlayerPrefs`) a **Cloud Save**, para que no se pierdan al reinstalar.
+- [x] Datos del jugador en **Cloud Save** (con sesión iniciada). Falta probarlo con dos dispositivos.
+- [ ] Completar los huecos de `docs/privacidad.html`, publicarla y poner la URL en `Account.PrivacyPolicyUrl`, en Player Accounts y en la ficha de Play.
 - [ ] Revisar los **warnings** del build de Android (978 en el último build).
 - [ ] Decidir si se publica también en **iOS** (con login de Google es obligatorio ofrecer Apple; ya está cubierto por Player Accounts).
 - [ ] Modo **multijugador**: ver `docs/multiplayer.md`.
+
+---
+
+## 6. Perfiles públicos y amigos
+
+- [ ] Probar con **dos cuentas**: ver el perfil del otro, pedir amistad, aceptar y quitar.
+- [x] **Eliminar cuenta** desde la app: borra nube, perfil público, amigos y la cuenta del juego. Probado en el editor con un jugador anónimo de prueba (sin amigos).
+- [ ] La **política de privacidad** y la ficha de Play deben decir que el apodo y el personaje son visibles para otros jugadores.
+- [ ] **Moderar apodos** y permitir denunciar o bloquear jugadores (Google Play lo exige si hay contenido de usuarios).
 
 ---
 

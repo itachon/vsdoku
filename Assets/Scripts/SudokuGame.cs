@@ -44,7 +44,7 @@ namespace VSDoku
         public RectTransform rect;
     }
 
-    public class SudokuGame : MonoBehaviour
+    public partial class SudokuGame : MonoBehaviour
     {
         // ---------- Paleta ----------
         static Color C(string hex) { Color c; ColorUtility.TryParseHtmlString(hex, out c); return c; }
@@ -73,7 +73,7 @@ namespace VSDoku
         Canvas canvas;
         CanvasScaler scaler;
         RectTransform safeRoot;
-        GameObject menuScreen, gameScreen, timesScreen, winOverlay, loadingOverlay, setupScreen;
+        GameObject menuScreen, gameScreen, timesScreen, winOverlay, loadingOverlay, setupScreen, shopScreen, unlockOverlay;
 
         // Selección de castigos (antes de empezar) y pistas
         const string MaskKey = "punish_mask";
@@ -151,6 +151,9 @@ namespace VSDoku
 
         // Tiempos
         Difficulty timesTab = Difficulty.MuyFacil;
+        string timesGame = TimeStore.Classic;
+        readonly Image[] timesGameFills = new Image[TimeStore.Games.Length];
+        readonly Text[] timesGameLabels = new Text[TimeStore.Games.Length];
         readonly Button[] tabButtons = new Button[DifficultyInfo.Count];
         RectTransform timesContent;
         Text timesBest;
@@ -181,11 +184,24 @@ namespace VSDoku
             enabledMask = PlayerPrefs.GetInt(MaskKey, Punishments.AllMask) & Punishments.AllMask;
             BuildUI();
             Account.SignInFinished += OnSignInFinished;
-            ShowLogin(true);
-            RestoreSession();
+            CloudSync.Changed += OnCloudData;
+            Gems.Changed += RefreshGems;
+            Store.Changed += RefreshGems;
+            Store.Message += OnStoreMessage;
+            ShowMenu();       // el login es opcional: se juega sin cuenta
+            RestoreSession(); // si había sesión guardada, se recupera en segundo plano
         }
 
-        void OnDestroy() { Account.SignInFinished -= OnSignInFinished; }
+        void OnDestroy()
+        {
+            Account.SignInFinished -= OnSignInFinished;
+            CloudSync.Changed -= OnCloudData;
+            Gems.Changed -= RefreshGems;
+            Store.Changed -= RefreshGems;
+            Store.Message -= OnStoreMessage;
+        }
+
+        void OnStoreMessage(string text) { if (this != null) ShowNotice(text); }
 
         // Todo lo que depende del tema; RebuildUI lo repite al cambiar de tema.
         void BuildUI()
@@ -203,16 +219,26 @@ namespace VSDoku
             BuildTimes();
             BuildSetup();
             BuildWinOverlay();
+            BuildMurdoku();
+            BuildMeowdoku();
+            BuildNumbers();
+            BuildShop();
+            BuildUnlockDialog();
+            BuildProfileScreens();
+            BuildLevelUp();
+            BuildAccountDeletion();
             BuildStars();
             BuildLightning();
             BuildLoading();
-            BuildLogin();
+            BuildNotice();
+            RefreshGems();
         }
 
         /// <summary>Destruye y vuelve a construir toda la interfaz con el tema actual y vuelve al menú.</summary>
         void RebuildUI()
         {
             StopAllCoroutines();
+            ReleaseAvatar();
             Destroy(canvas.gameObject);
             menuBox = null;
             // Nada de la UI vieja debe quedar referenciado.
@@ -227,17 +253,39 @@ namespace VSDoku
             Array.Clear(flashUntil, 0, flashUntil.Length);
             stars.Clear();
             variantBorders.Clear(); variantFills.Clear(); variantChecks.Clear();
+            gemLabels.Clear(); shopPrices.Clear();
             struck.Clear();
             starsActive = flashing = fxPlaying = false;
             BuildUI();
-            if (Account.IsSignedIn) ShowMenu(); else ShowLogin(false);
+            ShowMenu();
         }
 
         // Solo se llama desde el menú (las tarjetas de tema viven ahí).
         void SelectTheme(Theme t)
         {
+            if (!Themes.IsUnlocked(t))
+            {
+                ShowNotice("Inicia sesión en tu perfil para desbloquear los temas");
+                return;
+            }
             if (t == Themes.Current || !Themes.Set(t.Id)) return;
             RebuildUI();
+        }
+
+        // Los temas dependen de tener cuenta: al cambiar eso (login, logout, sesión recuperada) se reconstruye la UI.
+        bool themesUnlockedShown;
+
+        void SyncThemes(string toast = null)
+        {
+            if (Themes.Unlocked == themesUnlockedShown) return;
+            if (playing) return; // se aplicará al volver al menú
+            themesUnlockedShown = Themes.Unlocked;
+            Themes.Reload();
+            // El login se hace desde el perfil o desde «Amigos»: no sacar al usuario de ahí.
+            bool onProfile = profileScreen.activeSelf || friendsScreen.activeSelf;
+            RebuildUI();
+            if (onProfile) ShowProfile();
+            if (toast != null && themesUnlockedShown) ShowNotice(toast);
         }
 
         void Update()
@@ -276,21 +324,38 @@ namespace VSDoku
                 }
             }
 
+            UpdateMurdoku();
+            UpdateMeowdoku();
+            UpdateNumbers();
+            UpdateCloud();
+            if (noticeImage != null && noticeImage.gameObject.activeSelf && Time.unscaledTime > noticeUntil)
+                noticeImage.gameObject.SetActive(false);
             if (starsActive) UpdateStars();
             if (flashing && Time.unscaledTime > flashEnd) { flashing = false; RefreshBoard(); }
 
             // Botón "atrás" de Android = tecla Escape
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (winOverlay.activeSelf) { ShowMenu(); }
+                if (deleteOverlay.activeSelf) { if (!deletingAccount) deleteOverlay.SetActive(false); }
+                else if (levelOverlay.activeSelf) { } // la subida de nivel se reclama con su botón
+                else if (unlockOverlay.activeSelf) { unlockOverlay.SetActive(false); }
+                else if (winOverlay.activeSelf) { ShowMenu(); }
+                else if (MurdokuBack()) { }
+                else if (MeowdokuBack()) { }
+                else if (NumbersBack()) { }
+                else if (ProfileBack()) { }
                 else if (gameScreen.activeSelf) { SaveIfPlaying(); ShowMenu(); }
-                else if (timesScreen.activeSelf || setupScreen.activeSelf) { ShowMenu(); }
+                else if (timesScreen.activeSelf || setupScreen.activeSelf || shopScreen.activeSelf) { ShowMenu(); }
                 else Application.Quit();
             }
         }
 
-        void OnApplicationPause(bool paused) { if (paused) SaveIfPlaying(); }
-        void OnApplicationQuit() { SaveIfPlaying(); }
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) { SaveIfPlaying(); SaveMurdoku(); SaveMeow(); SaveNumbers(); }
+            SyncCloud(); // al salir sube lo pendiente; al volver trae lo de otros dispositivos
+        }
+        void OnApplicationQuit() { SaveIfPlaying(); SaveMurdoku(); SaveMeow(); SaveNumbers(); }
 
         // =====================================================================
         //  Construcción de UI
@@ -436,9 +501,11 @@ namespace VSDoku
             // Cabecera
             var header = NewRect("Header", box);
             Fixed(header.gameObject, 165);
-            var title = NewText(header, "SUDOKU", 111, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.Display);
+            var title = NewText(header, "VERSUDOKU", 96, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.Display);
             title.rectTransform.anchorMin = new Vector2(0, 0.3f);
-            var sub = NewText(header, "Todos los dokus del mundo", 39, ColMuted, TextAnchor.MiddleLeft);
+            title.rectTransform.offsetMax = new Vector2(-188 * U, 0); // deja sitio a los botones de la derecha
+            FitText(title, 48);
+            var sub = NewText(header, "Sudoku y otros Dokus", 33, ColMuted, TextAnchor.MiddleLeft);
             sub.rectTransform.anchorMax = new Vector2(1, 0.3f);
             Image timesFill;
             var timesBtn = BorderedButton(header, UiKit.Border, ColCard, 1 * U, 14 * U, () => ShowTimes(difficulty), out timesFill);
@@ -450,6 +517,17 @@ namespace VSDoku
             Bar(clock, new Vector2(0.5f, 0.5f), new Vector2(0, 33), new Vector2(22, 6), Pal.Select, 3f);
             Bar(clock, new Vector2(0.5f, 0f), new Vector2(0, -3), new Vector2(6, 20), Pal.Select, 3f);
             Bar(clock, new Vector2(0f, 0.5f), new Vector2(0, -3), new Vector2(16, 6), Pal.Select, 3f);
+
+            Image gemsFill;
+            var gemsBtn = BorderedButton(header, UiKit.Border, ColCard, 1 * U, 14 * U, ShowShop, out gemsFill);
+            Set((RectTransform)gemsBtn.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-56 * U, 0), new Vector2(70 * U, 48 * U));
+            GemIcon(gemsFill.transform, new Vector2(0, 0.5f), new Vector2(26, 0), 44);
+            var gemsText = NewText(gemsFill.transform, "0", 40, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            gemsText.rectTransform.offsetMin = new Vector2(70, 0);
+            gemsText.rectTransform.offsetMax = new Vector2(-12, 0);
+            gemLabels.Add(gemsText);
+
+            BuildMenuAvatarButton(header, new Vector2(-134 * U, 0));
 
             BuildThemeRow(box);
 
@@ -463,10 +541,10 @@ namespace VSDoku
             Set(cont.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(50, 0), new Vector2(290, 60));
             Fixed(continueButton.gameObject, 150);
 
-            // Selector de juego 3x3
+            // Selector de juego, 3 columnas
             SectionLabel(box, "ELIGE EL JUEGO");
             var grid = NewRect("Variants", box);
-            Fixed(grid.gameObject, 3 * 92 * U + 2 * 8 * U);
+            Fixed(grid.gameObject, 4 * 92 * U + 3 * 8 * U);
             var gl = grid.gameObject.AddComponent<GridLayoutGroup>();
             gl.cellSize = new Vector2((956 - 2 * 8 * U) / 3f, 92 * U);
             gl.spacing = new Vector2(8 * U, 8 * U);
@@ -491,6 +569,16 @@ namespace VSDoku
                 var name = NewText(fill.transform, v.Name, 36, v.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
                 Set(name.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 28), new Vector2(280, 48));
 
+                if (!Gems.IsUnlocked(i))
+                {
+                    var price = NewImage("Price", fill.transform, Color.white);
+                    price.raycastTarget = false;
+                    UiKit.Round(price, 6 * U);
+                    Set(price.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(6 * U, -6 * U), new Vector2(120, 42));
+                    GemIcon(price.transform, new Vector2(0, 0.5f), new Vector2(12, 0), 24);
+                    var pt = NewText(price.transform, Gems.PriceOf(i).ToString(), 26, v.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+                    pt.rectTransform.offsetMin = new Vector2(36, 0);
+                }
                 if (v.Enabled)
                 {
                     var chk = NewImage("Check", fill.transform, Pal.Select);
@@ -513,6 +601,9 @@ namespace VSDoku
                     btn.gameObject.AddComponent<CanvasGroup>().alpha = 0.5f;
                 }
             }
+            // Meowdoku es el último de la lista (los precios van por posición) pero se muestra junto a los disponibles.
+            variantBorders[9].transform.SetSiblingIndex(3);
+            variantBorders[10].transform.SetSiblingIndex(5); // KenKen, junto a Kakuro
             RefreshVariants();
 
             // Dificultad 3x2
@@ -530,7 +621,7 @@ namespace VSDoku
                 bool hard = d == Difficulty.Imposible;
                 Image fill;
                 BorderedButton(dgrid, hard ? UiKit.Danger : UiKit.Border, hard ? UiKit.Danger : ColCard, hard ? 0f : 1 * U, 14 * U,
-                               () => ShowSetup(d), out fill);
+                               () => ChooseDifficulty(d), out fill);
                 var lbl = NewText(fill.transform, DifficultyInfo.Name(d), 39, hard ? Pal.DangerText : ColInk,
                                   TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
                 Set(lbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(33, 20), new Vector2(250, 50));
@@ -538,18 +629,26 @@ namespace VSDoku
                     Bar(fill.transform, new Vector2(0, 0.5f), new Vector2(33 + k * 33.5f, -24), new Vector2(10 * U, 4 * U),
                         hard ? Pal.DangerText : k <= i ? ColAccent : UiKit.Border, 2 * U, 0f);
             }
+        }
 
-            // Cuenta: cerrar sesión y eliminar la cuenta (requisito de Unity Player Accounts).
-            SectionLabel(box, "CUENTA");
-            var acc = NewRect("Account", box);
-            Fixed(acc.gameObject, 48 * U);
-            var al = acc.gameObject.AddComponent<HorizontalLayoutGroup>();
-            al.spacing = 8 * U;
-            al.childControlWidth = true; al.childControlHeight = true;
-            al.childForceExpandWidth = true; al.childForceExpandHeight = true;
+        RectTransform accountRow;
+
+        // Reconstruye los botones de «Cuenta» según haya sesión o no.
+        void RefreshAccount()
+        {
+            if (accountRow == null) return;
+            foreach (Transform c in accountRow) Destroy(c.gameObject);
             Image af; Text at;
-            GameBtn(acc, "Cerrar sesión", UiKit.SemiBold, 36, ColAccentDark, SignOut, out af, out at);
-            GameBtn(acc, "Eliminar cuenta", UiKit.SemiBold, 36, ColMuted, () => Application.OpenURL(Account.DeleteAccountUrl), out af, out at);
+            if (Account.IsSignedIn)
+            {
+                GameBtn(accountRow, "Cerrar sesión", UiKit.SemiBold, 36, ColAccentDark, SignOut, out af, out at);
+                GameBtn(accountRow, "Eliminar cuenta", UiKit.SemiBold, 36, ColMuted, AskDeleteAccount, out af, out at);
+            }
+            else
+            {
+                var b = GameBtn(accountRow, signingIn ? "Abriendo…" : "Iniciar sesión (opcional)", UiKit.SemiBold, 36, ColAccentDark, StartSignIn, out af, out at);
+                b.interactable = !signingIn;
+            }
         }
 
         // Colores propios de cada tarjeta de tema (relleno, texto), como los pasteles de las variantes.
@@ -598,14 +697,15 @@ namespace VSDoku
                     Set(chk.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4 * U, -4 * U), new Vector2(16 * U, 16 * U));
                     NewText(chk.transform, "✓", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); // Inter tiene ✓
                 }
-                if (!t.Available)
+                bool locked = !Themes.IsUnlocked(t);
+                if (locked || !t.Available)
                 {
-                    var chip = NewImage("Pronto", fill.transform, Color.white);
+                    var chip = NewImage(locked ? "Bloqueado" : "Pronto", fill.transform, Color.white);
                     chip.raycastTarget = false;
                     UiKit.Round(chip, 5 * U);
-                    Set(chip.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4 * U, -4 * U), new Vector2(105, 32));
-                    NewText(chip.transform, "PRONTO", 22, cInk, TextAnchor.MiddleCenter, FontStyle.Bold);
-                    btn.interactable = false;
+                    Set(chip.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4 * U, -4 * U), new Vector2(locked ? 165 : 105, 32));
+                    NewText(chip.transform, locked ? "BLOQUEADO" : "PRONTO", 22, cInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                    btn.interactable = locked; // bloqueado: el toque avisa cómo desbloquear
                     btn.transition = Selectable.Transition.None;
                     btn.gameObject.AddComponent<CanvasGroup>().alpha = 0.5f;
                 }
@@ -614,6 +714,11 @@ namespace VSDoku
 
         void SelectVariant(int i)
         {
+            if (i > 0 && i < GameVariants.All.Length && GameVariants.All[i].Enabled && !Gems.IsUnlocked(i))
+            {
+                ShowUnlock(i);
+                return;
+            }
             selectedVariant = GameVariants.Resolve(selectedVariant, i); // ignora variantes no habilitadas
             RefreshVariants();
         }
@@ -775,9 +880,22 @@ namespace VSDoku
             var title = NewText(screen, "Mejores tiempos", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             Set(title.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(60, -30), new Vector2(640, 100));
 
+            // Pestañas por juego
+            var games = NewRect("Games", screen);
+            Set(games, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -150), new Vector2(1040, 90));
+            for (int i = 0; i < TimeStore.Games.Length; i++)
+            {
+                string id = TimeStore.Games[i];
+                Image gf; Text gl;
+                var g = GameBtn(games, GameName(id), UiKit.SemiBold, 28, ColAccentDark, () => { timesGame = id; RefreshTimes(); }, out gf, out gl);
+                Set((RectTransform)g.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(i * 210, 0), new Vector2(200, 90));
+                timesGameFills[i] = gf;
+                timesGameLabels[i] = gl;
+            }
+
             // Pestañas por nivel
             var tabs = NewRect("Tabs", screen);
-            Set(tabs, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -160), new Vector2(1040, 90));
+            Set(tabs, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -255), new Vector2(1040, 90));
             for (int i = 0; i < DifficultyInfo.Count; i++)
             {
                 var d = (Difficulty)i;
@@ -789,7 +907,7 @@ namespace VSDoku
             }
 
             timesBest = NewText(screen, "", 44, ColMuted, TextAnchor.MiddleCenter);
-            Set(timesBest.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -270), new Vector2(1000, 90));
+            Set(timesBest.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -360), new Vector2(1000, 90));
 
             // Lista con scroll
             var scrollRt = NewRect("Scroll", screen);
@@ -797,7 +915,7 @@ namespace VSDoku
             scrollRt.pivot = new Vector2(0.5f, 1);
             scrollRt.sizeDelta = new Vector2(1000, 0);
             scrollRt.offsetMin = new Vector2(-500, 40);
-            scrollRt.offsetMax = new Vector2(500, -380);
+            scrollRt.offsetMax = new Vector2(500, -470);
 
             var viewport = NewImage("Viewport", scrollRt, new Color(0, 0, 0, 0));
             Stretch(viewport.rectTransform);
@@ -822,8 +940,17 @@ namespace VSDoku
             sr.scrollSensitivity = 40;
         }
 
+        static string GameName(string id) => Array.Find(GameVariants.All, v => v.Id == id).Name;
+
         void RefreshTimes()
         {
+            for (int i = 0; i < TimeStore.Games.Length; i++)
+            {
+                bool on = TimeStore.Games[i] == timesGame;
+                timesGameFills[i].transform.parent.GetComponent<Image>().color = on ? ColAccent : UiKit.Border;
+                timesGameFills[i].color = on ? ColAccent : ColCard;
+                timesGameLabels[i].color = on ? Color.white : ColAccentDark;
+            }
             for (int i = 0; i < tabButtons.Length; i++)
             {
                 bool on = i == (int)timesTab;
@@ -835,14 +962,14 @@ namespace VSDoku
             for (int i = timesContent.childCount - 1; i >= 0; i--)
                 Destroy(timesContent.GetChild(i).gameObject);
 
-            var list = TimeStore.Load(timesTab);
+            var list = TimeStore.Load(timesGame, timesTab);
             timesBest.text = list.Count == 0
                 ? "Sin partidas todavía"
                 : "Mejor: " + TimeStore.Format(list[0].seconds) + "   ·   Partidas: " + list.Count;
 
             if (list.Count == 0)
             {
-                var empty = NewText(timesContent, "Completa un sudoku de nivel\n\"" + DifficultyInfo.Name(timesTab) + "\" para ver tu tiempo aquí.",
+                var empty = NewText(timesContent, "Completa un " + (timesGame == TimeStore.Classic ? "sudoku" : GameName(timesGame)) + " de nivel\n\"" + DifficultyInfo.Name(timesTab) + "\" para ver tu tiempo aquí.",
                     38, ColMuted);
                 Fixed(empty.gameObject, 260);
                 return;
@@ -864,6 +991,183 @@ namespace VSDoku
                 var d = NewText(row.transform, date, 30, ColMuted, TextAnchor.MiddleRight);
                 Stretch(d.rectTransform, new Vector2(0.58f, 0), new Vector2(1, 1), 0, 30);
             }
+        }
+
+        // ---------- Gemas y tienda ----------
+        static readonly Color ColGem = C("#38BDF8");
+        readonly List<Text> gemLabels = new List<Text>();            // saldo en el menú y en la tienda
+        readonly List<(StoreItem item, Text price)> shopPrices = new List<(StoreItem, Text)>();
+        int unlockIndex = -1;
+        Text unlockTitle, unlockInfo, unlockActionLabel;
+
+        // Gema dibujada: un cuadrado redondeado girado 45° (no hay glifo de gema en las fuentes).
+        Image GemIcon(Transform parent, Vector2 anchor, Vector2 pos, float size)
+        {
+            var gem = NewImage("Gem", parent, ColGem);
+            gem.raycastTarget = false;
+            UiKit.Round(gem, size * 0.18f);
+            float side = size / 1.4142f;
+            Set(gem.rectTransform, anchor, new Vector2(0.5f, 0.5f), pos + new Vector2(size / 2f * (anchor.x == 0 ? 1 : 0), 0), new Vector2(side, side));
+            gem.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
+            var shine = NewImage("Shine", gem.transform, new Color(1, 1, 1, 0.55f));
+            shine.raycastTarget = false;
+            UiKit.Round(shine, size * 0.08f);
+            Set(shine.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(side * 0.18f, -side * 0.18f), new Vector2(side * 0.32f, side * 0.32f));
+            return gem;
+        }
+
+        void RefreshGems()
+        {
+            if (this == null) return;
+            string bal = Gems.Balance.ToString();
+            foreach (var t in gemLabels) if (t != null) t.text = bal;
+            foreach (var (item, price) in shopPrices)
+                if (price != null)
+                    price.text = item.Id == Store.RemoveAdsId && Store.NoAds ? "Comprado" : Store.PriceOf(item);
+        }
+
+        void ShowShop()
+        {
+            playing = false;
+            HideAll();
+            shopScreen.SetActive(true);
+            RefreshGems();
+        }
+
+        void BuildShop()
+        {
+            var screen = NewScreen("Shop");
+            shopScreen = screen.gameObject;
+
+            Image bf; Text bl;
+            var back = GameBtn(screen, "‹ Menú", UiKit.SemiBold, 38, ColAccentDark, ShowMenu, out bf, out bl);
+            Set((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(30, -30), new Vector2(230, 90));
+
+            var title = NewText(screen, "Tienda", 76, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            Set(title.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -150), new Vector2(800, 110));
+
+            // Saldo
+            var bal = NewRect("Balance", screen);
+            Set(bal, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -270), new Vector2(400, 90));
+            GemIcon(bal, new Vector2(0, 0.5f), new Vector2(40, 0), 64);
+            var balText = NewText(bal, "0", 70, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.Display);
+            balText.rectTransform.offsetMin = new Vector2(150, 0);
+            gemLabels.Add(balText);
+
+            var hint = NewText(screen, "Gana gemas al terminar partidas: Muy fácil 1 … Imposible 6", 32, ColMuted, TextAnchor.MiddleCenter);
+            Set(hint.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -370), new Vector2(956, 50));
+
+            var list = NewRect("Items", screen);
+            Set(list, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -440), new Vector2(956, 0));
+            var vl = list.gameObject.AddComponent<VerticalLayoutGroup>();
+            vl.spacing = 8 * U;
+            vl.childControlWidth = true; vl.childControlHeight = true;
+            vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+            var fit = list.gameObject.AddComponent<ContentSizeFitter>();
+            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            foreach (var it in Store.Items)
+            {
+                var item = it;
+                bool ads = it.Id == Store.RemoveAdsId;
+                Image fill;
+                var row = BorderedButton(list, UiKit.Border, ColCard, 1 * U, 16 * U, () => Store.Buy(item), out fill);
+                Fixed(row.gameObject, 52 * U);
+                if (ads)
+                {
+                    var name = NewText(fill.transform, "Sin anuncios para siempre", 40, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
+                    name.rectTransform.offsetMin = new Vector2(40, 0);
+                }
+                else
+                {
+                    GemIcon(fill.transform, new Vector2(0, 0.5f), new Vector2(36, 0), 52);
+                    var name = NewText(fill.transform, it.Gems + " gemas", 44, ColInk, TextAnchor.MiddleLeft, FontStyle.Normal, UiKit.SemiBold);
+                    name.rectTransform.offsetMin = new Vector2(120, 0);
+                }
+                var price = NewText(fill.transform, "", 42, ColAccentDark, TextAnchor.MiddleRight, FontStyle.Normal, UiKit.Bold);
+                price.rectTransform.offsetMax = new Vector2(-40, 0);
+                shopPrices.Add((item, price));
+            }
+
+            shopScreen.SetActive(false);
+        }
+
+        // Diálogo «¿Desbloquear este juego por N gemas?»; si no alcanzan, lleva a la tienda.
+        void BuildUnlockDialog()
+        {
+            var overlay = NewImage("UnlockOverlay", safeRoot, new Color(ColInk.r, ColInk.g, ColInk.b, 0.45f));
+            Stretch(overlay.rectTransform);
+            unlockOverlay = overlay.gameObject;
+
+            var card = NewImage("Card", overlay.transform, ColCard);
+            UiKit.Round(card, 28 * U);
+            Set(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 620));
+
+            unlockTitle = NewText(card.transform, "", 60, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            Set(unlockTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -50), new Vector2(800, 90));
+            unlockInfo = NewText(card.transform, "", 40, ColMuted, TextAnchor.MiddleCenter);
+            Set(unlockInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -160), new Vector2(800, 130));
+
+            var action = NewButton(card.transform, "", ColAccent, Color.white, 46, ConfirmUnlock);
+            Set((RectTransform)action.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 160), new Vector2(760, 120));
+            unlockActionLabel = action.GetComponentInChildren<Text>();
+
+            Image cf; Text cl;
+            var cancel = GameBtn(card.transform, "Cancelar", UiKit.SemiBold, 44, ColAccentDark, () => unlockOverlay.SetActive(false), out cf, out cl);
+            Set((RectTransform)cancel.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(760, 110));
+
+            unlockOverlay.SetActive(false);
+        }
+
+        void ShowUnlock(int index)
+        {
+            unlockIndex = index;
+            int price = Gems.PriceOf(index), have = Gems.Balance;
+            unlockTitle.text = "Desbloquear " + GameVariants.All[index].Name;
+            unlockInfo.text = "Cuesta " + price + " gemas\nTienes " + have;
+            unlockActionLabel.text = have >= price ? "Desbloquear" : "Conseguir gemas";
+            unlockOverlay.transform.SetAsLastSibling();
+            unlockOverlay.SetActive(true);
+        }
+
+        void ConfirmUnlock()
+        {
+            unlockOverlay.SetActive(false);
+            switch (Gems.TryUnlock(unlockIndex))
+            {
+                case Gems.UnlockResult.Unlocked:
+                    selectedVariant = unlockIndex;
+                    RebuildUI(); // las tarjetas se construyen con su estado (precio / check)
+                    ShowNotice(GameVariants.All[selectedVariant].Name + " desbloqueado");
+                    break;
+                case Gems.UnlockResult.NotEnoughGems:
+                    ShowShop();
+                    break;
+            }
+        }
+
+        // Aviso breve fuera de la partida (el toast de la partida vive dentro de la pantalla de juego).
+        Image noticeImage;
+        Text noticeText;
+        float noticeUntil;
+
+        void BuildNotice()
+        {
+            noticeImage = NewImage("Notice", safeRoot, ColInk);
+            UiKit.Round(noticeImage, 24f);
+            Set(noticeImage.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(900, 110));
+            noticeImage.raycastTarget = false;
+            noticeText = NewText(noticeImage.transform, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            noticeImage.gameObject.SetActive(false);
+        }
+
+        void ShowNotice(string text)
+        {
+            if (noticeImage == null) return;
+            noticeText.text = text;
+            noticeImage.transform.SetAsLastSibling();
+            noticeImage.gameObject.SetActive(true);
+            noticeUntil = Time.unscaledTime + 3f;
         }
 
         // ---------- Pantalla de victoria ----------
@@ -890,7 +1194,7 @@ namespace VSDoku
             Set((RectTransform)again.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 280), new Vector2(760, 120));
 
             Image tf, mf; Text tl;
-            var times = GameBtn(card.transform, "Ver tiempos", UiKit.SemiBold, 44, ColAccentDark, () => ShowTimes(difficulty), out tf, out tl);
+            var times = GameBtn(card.transform, "Ver tiempos", UiKit.SemiBold, 44, ColAccentDark, () => ShowTimes(difficulty, TimeStore.Classic), out tf, out tl);
             Set((RectTransform)times.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(760, 110));
             tf.color = ColRelated;
 
@@ -902,81 +1206,47 @@ namespace VSDoku
         }
 
         // =====================================================================
-        //  Inicio de sesión (obligatorio): Unity Player Accounts con correo, Google o Apple
+        //  Inicio de sesión (opcional): Unity Player Accounts con correo, Google o Apple.
+        //  Se hace desde la sección «Cuenta» del perfil; se puede jugar sin cuenta.
         // =====================================================================
-        GameObject loginScreen;
-        Button loginButton;
-        Text loginStatus;
         bool signingIn;
 
-        void BuildLogin()
-        {
-            var screen = NewScreen("Login");
-            loginScreen = screen.gameObject;
-            var bg = screen.gameObject.AddComponent<Image>(); // tapa y bloquea lo que haya debajo
-            bg.color = ColBg;
-
-            var title = NewText(screen, "SUDOKU", 140, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
-            Set(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 360), new Vector2(960, 190));
-            var sub = NewText(screen, "Inicia sesión para jugar", 44, ColMuted, TextAnchor.MiddleCenter);
-            Set(sub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(960, 70));
-
-            loginButton = NewButton(screen, "Iniciar sesión", Pal.Continue, Color.white, 48, StartSignIn);
-            loginButton.GetComponentInChildren<Text>().font = UiKit.SemiBold;
-            Set((RectTransform)loginButton.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(760, 150));
-
-            var how = NewText(screen, "Con tu correo, Google o Apple", 36, ColMuted, TextAnchor.MiddleCenter);
-            Set(how.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -80), new Vector2(960, 60));
-
-            loginStatus = NewText(screen, "", 38, ColInk, TextAnchor.MiddleCenter);
-            Set(loginStatus.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(960, 120));
-
-            var privacy = NewText(screen, "Privacidad y datos: " + Account.PrivacyEmail, 28, ColMuted, TextAnchor.MiddleCenter);
-            Set(privacy.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1000, 50));
-
-            loginScreen.SetActive(false);
-        }
-
-        // 'restoring' = comprobando la sesión guardada al abrir la app (el botón espera).
-        void ShowLogin(bool restoring)
-        {
-            playing = false;
-            HideAll();
-            loginScreen.SetActive(true);
-            loginStatus.text = restoring ? "Comprobando sesión…" : "";
-            loginButton.interactable = !restoring && !signingIn;
-        }
-
+        // Recupera en segundo plano la sesión guardada (si la hay) y actualiza «Cuenta».
         async void RestoreSession()
         {
-            bool ok = await Account.TryRestoreAsync();
+            await Account.TryRestoreAsync();
             if (this == null) return; // la app se cerró mientras tanto
-            if (ok) ShowMenu();
-            else ShowLogin(false);
+            RefreshAccount();
+            SyncThemes();
+            SyncProfile();
         }
 
         async void StartSignIn()
         {
             if (signingIn) return;
             signingIn = true;
-            loginButton.interactable = false;
-            loginStatus.text = "Abriendo el inicio de sesión…";
+            RefreshAccount();
             await Account.StartSignInAsync(); // el resultado llega por OnSignInFinished
         }
 
         void OnSignInFinished(bool ok, string error)
         {
             signingIn = false;
-            if (this == null || loginScreen == null) return;
-            if (ok) { ShowMenu(); return; }
-            loginButton.interactable = true;
-            loginStatus.text = error;
+            if (this == null) return;
+            RefreshAccount();
+            if (!ok && !string.IsNullOrEmpty(error)) ShowNotice(error);
+            if (ok)
+            {
+                SyncThemes("¡Bienvenido! Te regalamos el tema Halloween");
+                if (friendsScreen.activeSelf) ShowFriends();
+                SyncProfile();
+            }
         }
 
         // Al volver del navegador sin terminar el login, el botón vuelve a estar disponible.
         void OnApplicationFocus(bool focus)
         {
-            if (!focus || !signingIn || loginScreen == null || !loginScreen.activeSelf) return;
+            if (!focus || !signingIn) return;
             StartCoroutine(ReleaseLoginButton());
         }
 
@@ -985,16 +1255,10 @@ namespace VSDoku
             yield return new WaitForSecondsRealtime(3f); // margen para que llegue el resultado del login
             if (!signingIn || Account.IsSignedIn) yield break;
             signingIn = false;
-            loginButton.interactable = true;
-            loginStatus.text = "";
+            RefreshAccount();
         }
 
-        void SignOut()
-        {
-            SaveIfPlaying();
-            Account.SignOut();
-            ShowLogin(false);
-        }
+        Text loadingText;
 
         void BuildLoading()
         {
@@ -1006,7 +1270,7 @@ namespace VSDoku
             var csh = card.gameObject.AddComponent<Shadow>();
             csh.effectColor = new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, 0.12f);
             csh.effectDistance = new Vector2(0, -8);
-            var t = NewText(card.transform, "Generando sudoku…", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
+            var t = loadingText = NewText(card.transform, "", 56, ColInk, TextAnchor.MiddleCenter, FontStyle.Normal, UiKit.Display);
             Stretch(t.rectTransform);
             loadingOverlay = overlay.gameObject;
             loadingOverlay.SetActive(false);
@@ -1183,15 +1447,24 @@ namespace VSDoku
             setupScreen.SetActive(false);
             winOverlay.SetActive(false);
             loadingOverlay.SetActive(false);
-            loginScreen.SetActive(false);
+            shopScreen.SetActive(false);
+            unlockOverlay.SetActive(false);
+            HideMurdoku();
+            HideMeowdoku();
+            HideNumbers();
+            HideProfile();
+            levelOverlay.SetActive(false);
+            deleteOverlay.SetActive(false);
         }
 
         void ShowMenu()
         {
-            if (!Account.IsSignedIn) { ShowLogin(false); return; }
             playing = false;
             HideAll();
             menuScreen.SetActive(true);
+            RefreshMenuAvatar();
+            RefreshLevel();
+            ShowLevelUpIfPending();
 
             var saved = LoadSave();
             continueButton.gameObject.SetActive(saved != null);
@@ -1201,9 +1474,12 @@ namespace VSDoku
             FitMenu();
         }
 
-        void ShowTimes(Difficulty tab)
+        // Sin indicar juego, se muestra el elegido en el menú.
+        void ShowTimes(Difficulty tab, string game = null)
         {
             playing = false;
+            game = game ?? GameVariants.All[selectedVariant].Id;
+            timesGame = Array.IndexOf(TimeStore.Games, game) >= 0 ? game : TimeStore.Classic;
             timesTab = tab;
             HideAll();
             timesScreen.SetActive(true);
@@ -1234,9 +1510,11 @@ namespace VSDoku
         IEnumerator StartNewGameRoutine(Difficulty d)
         {
             HideAll();
+            loadingText.text = "Generando sudoku…";
             loadingOverlay.SetActive(true);
             yield return null;
             yield return null; // deja pintar el cartel antes de generar
+            yield return Ads.ShowFirstGameAd(); // anuncio solo en la primera partida del jugador
 
             var puzzle = SudokuPuzzle.Generate(d);
             difficulty = d;
@@ -1398,15 +1676,19 @@ namespace VSDoku
             int rank = 1;
             foreach (var r in before) if (r.seconds <= t) rank++;
             bool best = TimeStore.Add(difficulty, t);
+            int reward = Gems.RewardFor(difficulty);
+            Gems.Add(reward);
+            int xp = GainXp(difficulty);
 
             timerText.text = TimeStore.Format(t);
             winTime.text = TimeStore.Format(t);
             winTitle.text = best ? "¡Nuevo récord!" : "¡Completado!";
             winInfo.text = DifficultyInfo.Name(difficulty) + "\nPuesto #" + rank + " de " + (before.Count + 1)
-                           + "\nErrores: " + mistakes;
+                           + "\nErrores: " + mistakes + "   ·   +" + reward + (reward == 1 ? " gema" : " gemas") + "   ·   +" + xp + " XP";
             winOverlay.SetActive(true);
             PlaySound(fanfareClip);
             StartStarShower();
+            ShowLevelUpIfPending();
             return true;
         }
 

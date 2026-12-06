@@ -49,3 +49,10 @@ Thumbs.db
 /[Aa]ssets/_Recovery/
 /[Aa]ssets/_Recovery.meta
 /.superpowers/
+
+# Intro: archivos que genera tools/intro_video/build.py y el render
+/tools/intro_video/.hyperframes/
+/tools/intro_video/assets/
+/tools/intro_video/intro.mp4
+node_modules/
+__pycache__/

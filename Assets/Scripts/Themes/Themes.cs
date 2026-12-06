@@ -21,6 +21,13 @@ namespace VSDoku
             new ComingSoonTheme("parque", "Parque"),
         };
 
+        /// <summary>Quién cuenta como «con cuenta»; los tests lo sustituyen.</summary>
+        internal static System.Func<bool> SignedIn = () => Account.IsSignedIn;
+
+        /// <summary>Sin cuenta solo está el tema clásico; al iniciar sesión se regalan los demás (Halloween primero).</summary>
+        public static bool Unlocked => SignedIn();
+        public static bool IsUnlocked(Theme t) => t.Id == DefaultId || Unlocked;
+
         static Theme current;
         public static Theme Current => current ?? (current = Find(PlayerPrefs.GetString(PrefKey, DefaultId)) ?? Find(DefaultId));
 
@@ -37,10 +44,10 @@ namespace VSDoku
 
         internal static void Reload() => current = null;
 
-        // Solo devuelve temas seleccionables.
+        // Solo devuelve temas seleccionables (disponibles y desbloqueados).
         static Theme Find(string id)
         {
-            foreach (var t in All) if (t.Id == id && t.Available) return t;
+            foreach (var t in All) if (t.Id == id && t.Available && IsUnlocked(t)) return t;
             return null;
         }
     }

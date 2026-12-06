@@ -8,11 +8,13 @@ using UnityEngine;
 namespace VSDoku
 {
     /// <summary>
-    /// Inicio de sesión obligatorio con Unity Player Accounts (correo, Google o Apple en la página de Unity).
+    /// Inicio de sesión opcional con Unity Player Accounts (correo, Google o Apple en la página de Unity).
     /// La sesión queda guardada en el dispositivo: al reabrir la app se recupera sin volver a pedir login.
     /// </summary>
     public static class Account
     {
+        /// <summary>Dirección pública de la política de privacidad (texto en docs/privacidad.html).</summary>
+        public static readonly string PrivacyPolicyUrl = "";
         public const string DeleteAccountUrl = "https://player-account.unity.com/delete-account";
         public const string PrivacyEmail = "unity-player-login-privacy@unity3d.com";
 
@@ -20,6 +22,10 @@ namespace VSDoku
         public static event Action<bool, string> SignInFinished;
 
         static Task initTask;
+
+        // El editor entra en Play sin recargar el dominio: lo estático sobrevive, pero los servicios no.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => initTask = null;
 
         public static bool IsSignedIn =>
             UnityServices.State == ServicesInitializationState.Initialized && AuthenticationService.Instance.IsSignedIn;

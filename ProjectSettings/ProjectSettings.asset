@@ -13,12 +13,12 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: VSDoku
-  productName: Sudoku
+  productName: versudoku
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
-  m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
-  m_ShowUnitySplashScreen: 1
-  m_ShowUnitySplashLogo: 1
+  m_SplashScreenBackgroundColor: {r: 0.0627451, g: 0.13725491, b: 0.10980392, a: 1}
+  m_ShowUnitySplashScreen: 0
+  m_ShowUnitySplashLogo: 0
   m_SplashScreenOverlayOpacity: 1
   m_SplashScreenAnimation: 1
   m_SplashScreenLogoStyle: 1
@@ -171,7 +171,7 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Android: com.vsdoku.sudoku
+    Android: com.araucadev.versudoku
     Standalone: com.DefaultCompany.2D-URP
   buildNumber:
     Standalone: 0
@@ -300,36 +300,55 @@ PlayerSettings:
   AndroidAppBundleSizeToValidate: 150
   AndroidReportGooglePlayAppDependencies: 1
   androidSymbolsSizeThreshold: 800
-  m_BuildTargetIcons: []
+  m_BuildTargetIcons:
+  - m_BuildTarget: 
+    m_Icons:
+    - serializedVersion: 2
+      m_Icon: {fileID: 2800000, guid: 0a1205fb906faee4dbf1c141929a5efd, type: 3}
+      m_Width: 128
+      m_Height: 128
+      m_Kind: 0
   m_BuildTargetPlatformIcons:
   - m_BuildTarget: Android
     m_Icons:
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 432
       m_Height: 432
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 324
       m_Height: 324
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 216
       m_Height: 216
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 162
       m_Height: 162
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 108
       m_Height: 108
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 7094825730bcbfe41a8a71ad125e7703, type: 3}
+      - {fileID: 2800000, guid: a5705bf4d1de7bb46b4b61e0f3937c7a, type: 3}
       m_Width: 81
       m_Height: 81
       m_Kind: 2
@@ -624,7 +643,7 @@ PlayerSettings:
   webEnableSubmoduleStrippingCompatibility: 0
   webProgressiveAssetLoading: 0
   scriptingDefineSymbols:
-    Android: SENTIS_ANALYTICS_ENABLED;APP_UI_EDITOR_ONLY
+    Android: SENTIS_ANALYTICS_ENABLED;APP_UI_EDITOR_ONLY;LEVELPLAY_DEPENDENCIES_INSTALLED
     Standalone: SENTIS_ANALYTICS_ENABLED;APP_UI_EDITOR_ONLY
   additionalCompilerArguments: {}
   platformArchitecture: {}
