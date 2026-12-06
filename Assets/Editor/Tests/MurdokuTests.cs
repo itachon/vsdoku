@@ -7,7 +7,7 @@ public class MurdokuTests
 {
     [Test] public void ScenariosAreComplete()
     {
-        Assert.AreEqual(MurdokuPuzzle.Variations, MurdokuScenario.All.Length);
+        Assert.AreEqual(0, MurdokuPuzzle.Variations % MurdokuScenario.All.Length, "rondas incompletas");
         foreach (var s in MurdokuScenario.All)
         {
             Assert.GreaterOrEqual(s.Rooms.Length, 6, s.Title);

@@ -30,12 +30,14 @@ namespace VSDoku
 
         GameObject mkListScreen, mkScreen, mkWin;
         Text mkListTitle, mkTitle, mkStory, mkTimer, mkHintLabel, mkMarkLabel, mkWinText;
+        RectTransform mkListContent;
         readonly Image[] mkRowFill = new Image[MurdokuPuzzle.Variations];
         readonly Text[] mkRowState = new Text[MurdokuPuzzle.Variations];
         RectTransform mkBoardRect, mkLegend, mkChips, mkClues;
         Image mkMarkFill;
         Image[] mkBadges;
-        Text[] mkBadgeText, mkCrosses;
+        Text[] mkBadgeText;
+        Image[] mkCrosses;
         readonly List<Image> mkChipFills = new List<Image>();
         readonly List<Image> mkClueFills = new List<Image>();
 
@@ -98,16 +100,35 @@ namespace VSDoku
             mkListTitle = NewText(screen, "", 44, ColInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             Set(mkListTitle.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(120, -30), new Vector2(760, 90));
 
+            // Los casos no caben en una pantalla: lista con scroll
+            var scrollRt = NewRect("Cases", screen);
+            scrollRt.anchorMin = new Vector2(0.5f, 0); scrollRt.anchorMax = new Vector2(0.5f, 1);
+            scrollRt.offsetMin = new Vector2(-500, 30);
+            scrollRt.offsetMax = new Vector2(500, -160);
+            var viewport = NewImage("Viewport", scrollRt, new Color(0, 0, 0, 0));
+            Stretch(viewport.rectTransform);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            mkListContent = NewRect("Content", viewport.transform);
+            mkListContent.anchorMin = new Vector2(0, 1); mkListContent.anchorMax = new Vector2(1, 1);
+            mkListContent.pivot = new Vector2(0.5f, 1);
+            mkListContent.sizeDelta = new Vector2(0, MurdokuPuzzle.Variations * 150);
+            var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport.rectTransform;
+            scroll.content = mkListContent;
+            scroll.horizontal = false;
+            scroll.scrollSensitivity = 40;
+
             for (int i = 0; i < MurdokuPuzzle.Variations; i++)
             {
                 int v = i;
+                var scenario = MurdokuScenario.All[i % MurdokuScenario.All.Length];
                 Image fill; Text lbl;
-                var row = GameBtn(screen, "", UiKit.SemiBold, 30, ColInk, () => StartCoroutine(OpenCase(v)), out fill, out lbl);
-                Set((RectTransform)row.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -160 - i * 150), new Vector2(1000, 136));
+                var row = GameBtn(mkListContent, "", UiKit.SemiBold, 30, ColInk, () => StartCoroutine(OpenCase(v)), out fill, out lbl);
+                Set((RectTransform)row.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -i * 150), new Vector2(1000, 136));
                 mkRowFill[i] = fill;
-                var name = NewText(fill.transform, (i + 1) + ". " + MurdokuScenario.All[i].Title, 40, ColInk, TextAnchor.MiddleLeft, FontStyle.Bold);
+                var name = NewText(fill.transform, (i + 1) + ". " + scenario.Title, 40, ColInk, TextAnchor.MiddleLeft, FontStyle.Bold);
                 name.rectTransform.offsetMin = new Vector2(36, 44);
-                var story = NewText(fill.transform, MurdokuScenario.All[i].Story, 27, ColMuted, TextAnchor.MiddleLeft);
+                var story = NewText(fill.transform, scenario.Story, 27, ColMuted, TextAnchor.MiddleLeft);
                 story.rectTransform.offsetMin = new Vector2(36, 0);
                 story.rectTransform.offsetMax = new Vector2(0, -52);
                 mkRowState[i] = NewText(fill.transform, "", 30, ColAccentDark, TextAnchor.MiddleRight, FontStyle.Bold);
@@ -221,6 +242,7 @@ namespace VSDoku
             mkListScreen.SetActive(true);
             int n = MurdokuPuzzle.SizeFor(d);
             mkListTitle.text = "Murdoku · " + DifficultyInfo.Name(d) + " · " + n + "×" + n;
+            mkListContent.anchoredPosition = Vector2.zero;
             for (int v = 0; v < MurdokuPuzzle.Variations; v++)
             {
                 var s = MkLoad(d, v);
@@ -289,7 +311,7 @@ namespace VSDoku
             MkClearChildren(mkBoardRect);
             mkBadges = new Image[n * n];
             mkBadgeText = new Text[n * n];
-            mkCrosses = new Text[n * n];
+            mkCrosses = new Image[n * n];
             float size = MkBoard / n;
             for (int i = 0; i < n * n; i++)
             {
@@ -311,7 +333,8 @@ namespace VSDoku
                 int o = mk.Object[i];
                 if (o >= 0) MkDrawObject(cell.transform, mk.Scenario.Objects[o], size);
 
-                mkCrosses[i] = NewText(cell.transform, "×", Mathf.RoundToInt(size * 0.55f), C("#6B7090"));
+                mkCrosses[i] = CrossImage(cell.transform, size * 0.45f);
+                mkCrosses[i].color = new Color(1, 1, 1, 0.8f);
                 var badge = NewImage("Badge", cell.transform, Color.white);
                 badge.raycastTarget = false;
                 // sobre un objeto, la ficha va en la esquina para que se siga viendo el icono
@@ -472,7 +495,12 @@ namespace VSDoku
             {
                 int p = PersonAt(i);
                 mkBadges[i].gameObject.SetActive(p >= 0);
-                mkCrosses[i].gameObject.SetActive(p < 0 && mkState.marks[i]);
+                bool cross = p < 0 && mkState.marks[i];
+                if (cross != mkCrosses[i].gameObject.activeSelf)
+                {
+                    mkCrosses[i].gameObject.SetActive(cross);
+                    if (cross) Pop(mkCrosses[i].rectTransform);
+                }
                 if (p < 0) continue;
                 // aviso si comparte fila o columna con otra persona
                 bool clash = false;

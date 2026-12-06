@@ -26,12 +26,12 @@ namespace VSDoku
         public static MeowdokuPuzzle Generate(Difficulty d, Random rng = null)
         {
             rng = rng ?? new Random();
-            int min = MinTier(d), max = MaxTier(d);
+            int min = MinTier(d), max = MaxTier(d), smallest = MinRegion(d);
             MeowdokuPuzzle best = null;
             int bestMiss = int.MaxValue;
             for (int attempt = 0; attempt < 4000; attempt++)
             {
-                var p = TryBuild(SizeFor(d), rng);
+                var p = TryBuild(SizeFor(d), smallest, rng);
                 if (p == null || !p.Balanced(MaxSingles(d))) continue;
                 int miss = p.Tier < min ? min - p.Tier : p.Tier > max ? p.Tier - max : 0;
                 if (miss < bestMiss) { best = p; bestMiss = miss; }
@@ -40,8 +40,19 @@ namespace VSDoku
             return best;
         }
 
-        // Zonas de una sola casilla permitidas (cada una regala un gato).
-        public static int MaxSingles(Difficulty d) => d <= Difficulty.Medio ? 2 : 1;
+        // Zonas de una sola casilla permitidas (cada una regala un gato y la partida siempre empieza igual):
+        // solo en los niveles fáciles.
+        public static int MaxSingles(Difficulty d) => d == Difficulty.MuyFacil ? 2 : d <= Difficulty.Medio ? 1 : 0;
+
+        // Tamaño mínimo de una zona.
+        public static int MinRegion(Difficulty d) => d <= Difficulty.Medio ? 1 : 2;
+
+        public int RegionSize(int region)
+        {
+            int count = 0;
+            foreach (int r in Region) if (r == region) count++;
+            return count;
+        }
 
         /// <summary>Sin zonas gigantes (más de 3·N casillas) ni demasiadas de una sola casilla.</summary>
         public bool Balanced(int maxSingles)
@@ -58,11 +69,11 @@ namespace VSDoku
         }
 
         // Un intento: solución al azar, zonas que crecen desde cada gato y retoques hasta que sea única.
-        static MeowdokuPuzzle TryBuild(int n, Random rng)
+        static MeowdokuPuzzle TryBuild(int n, int smallest, Random rng)
         {
             var p = new MeowdokuPuzzle { Size = n, Solution = new int[n], Region = new int[n * n] };
             if (!PlaceCats(p.Solution, 0, 0, rng)) return null;
-            p.Grow(rng);
+            if (!p.Grow(smallest, rng)) return null;
 
             for (int step = 0; step < 4 * n * n; step++)
             {
@@ -73,7 +84,7 @@ namespace VSDoku
                     return p.Tier <= 4 ? p : null; // 5 = habría que adivinar
                 }
                 var other = Same(found[0], p.Solution) ? found[1] : found[0];
-                if (!p.Break(other, rng)) return null;
+                if (!p.Break(other, smallest, rng)) return null;
             }
             return null;
         }
@@ -96,7 +107,7 @@ namespace VSDoku
         }
 
         // Cada zona crece con una fuerza distinta: así salen zonas pequeñas (dan pie a deducir) y grandes.
-        void Grow(Random rng)
+        bool Grow(int smallest, Random rng)
         {
             int n = Size;
             for (int i = 0; i < n * n; i++) Region[i] = -1;
@@ -109,7 +120,22 @@ namespace VSDoku
             }
             var cells = new List<int>();
             var owner = new List<int>();
-            for (int left = n * n - n; left > 0; left--)
+            // Primero cada zona llega al tamaño mínimo.
+            int left = n * n - n;
+            for (int size = 1; size < smallest; size++)
+                for (int r = 0; r < n; r++, left--)
+                {
+                    cells.Clear();
+                    for (int i = 0; i < n * n; i++)
+                    {
+                        if (Region[i] >= 0) continue;
+                        foreach (int j in MurdokuPuzzle.Neighbours(i, n))
+                            if (Region[j] == r) { cells.Add(i); break; }
+                    }
+                    if (cells.Count == 0) return false; // quedó encerrada
+                    Region[cells[rng.Next(cells.Count)]] = r;
+                }
+            for (; left > 0; left--)
             {
                 cells.Clear(); owner.Clear();
                 double total = 0;
@@ -124,10 +150,11 @@ namespace VSDoku
                 while (k < cells.Count - 1 && (pick -= power[owner[k]]) > 0) k++;
                 Region[cells[k]] = owner[k];
             }
+            return true;
         }
 
         // Elimina la solución sobrante pasando uno de sus gatos a una zona vecina (que ya tiene otro suyo).
-        bool Break(int[] other, Random rng)
+        bool Break(int[] other, int smallest, Random rng)
         {
             int n = Size;
             var options = new List<(int cell, int region)>();
@@ -145,7 +172,7 @@ namespace VSDoku
                 options.RemoveAt(i);
                 int old = Region[cell];
                 Region[cell] = region;
-                if (Connected(old)) return true;
+                if (Connected(old) && RegionSize(old) >= smallest) return true;
                 Region[cell] = old;
             }
             return false;

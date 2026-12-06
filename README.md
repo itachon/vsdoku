@@ -14,7 +14,7 @@ Juego de sudoku 2D para Android hecho en Unity 6 (6000.6.7f1). Toda la interfaz 
 
 Segundo juego disponible del selector, desbloqueado desde el principio. Un plano con habitaciones, objetos y ventanas: hay que colocar a cada persona, una por fila y por columna, siguiendo las pistas; el asesino es quien quedó a solas con la víctima.
 
-- 10 casos (ambientaciones) por cada uno de los 6 niveles: 60 en total, siempre los mismos y con solución única.
+- 30 casos por cada uno de los 6 niveles (3 rondas por las 10 ambientaciones): 180 en total, siempre los mismos y con solución única.
 - Tamaño del plano: 5×5, 6×6, 7×7, 8×8, 9×9 y 9×9 (Imposible usa pistas más indirectas).
 - Los iconos de los objetos (`Assets/Resources/Murdoku/Objects`) se generan con Blender: `blender -b -P tools/murdoku_icons.py`.
 - Todos los casos tienen ventanas en las paredes exteriores y al menos una pista sobre ellas sin la cual no se resuelven.
@@ -24,10 +24,11 @@ Segundo juego disponible del selector, desbloqueado desde el principio. Un plano
 
 Disponible desde el principio. Un gato en cada fila, columna y zona de color, sin que dos se toquen (tampoco en diagonal).
 
-- 6 niveles: de 5×5 a 10×10. Los tableros se generan al jugar, con solución única y sin necesidad de adivinar.
+- 6 niveles: de 5×5 a 10×10. Los tableros se generan al jugar, con solución única y sin necesidad de adivinar. Desde Difícil no hay zonas de una sola casilla (Fácil y Medio admiten una, Muy fácil dos).
 - Un toque pone o quita una ×; dos toques seguidos ponen un gato. Un gato mal puesto cuesta una de las 3 vidas.
 - 3 pistas por tablero, × automáticas opcionales y una partida guardada por nivel.
-- Gato y corazón hechos con Blender: `blender -b -P tools/meowdoku_icons.py`.
+- Un gato mal puesto deja una × roja que no se puede quitar.
+- Gatos, corazón y las × hechos con Blender: `blender -b -P tools/meowdoku_icons.py`.
 
 ## Kakuro y KenKen
 

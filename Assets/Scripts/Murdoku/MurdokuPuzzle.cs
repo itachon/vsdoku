@@ -41,7 +41,7 @@ namespace VSDoku
     /// </summary>
     public class MurdokuPuzzle
     {
-        public const int Variations = 10;
+        public const int Variations = 30; // 3 rondas por los 10 escenarios
 
         public Difficulty Level;
         public int Variation;
@@ -89,18 +89,38 @@ namespace VSDoku
         // el test MurdokuTests.FirstAttemptTableIsUpToDate indica los valores nuevos.
         internal static readonly int[] FirstAttempt =
         {
-            0, 0, 0, 1, 0, 0, 7, 0, 2, 3, // Muy fácil
-            0, 2, 0, 1, 1, 1, 1, 0, 2, 0, // Fácil
-            0, 0, 5, 1, 1, 0, 1, 0, 1, 1, // Medio
-            0, 0, 0, 0, 1, 0, 0, 0, 0, 0, // Difícil
-            0, 1, 0, 1, 6, 5, 5, 4, 0, 6, // Experto
-            22, 137, 30, 4, 23, 35, 67, 56, 25, 18, // Imposible
+            // Muy fácil
+            0, 0, 0, 1, 0, 0, 7, 0, 2, 3,
+            0, 0, 0, 0, 0, 0, 1, 1, 0, 0,
+            3, 0, 0, 1, 1, 0, 3, 0, 1, 0,
+            // Fácil
+            0, 2, 0, 1, 1, 1, 1, 0, 2, 0,
+            5, 0, 1, 5, 1, 2, 0, 1, 0, 2,
+            1, 0, 0, 1, 3, 0, 0, 0, 1, 3,
+            // Medio
+            0, 0, 5, 1, 1, 0, 1, 0, 1, 1,
+            0, 0, 1, 0, 0, 1, 0, 0, 0, 0,
+            0, 0, 2, 0, 0, 0, 2, 0, 0, 2,
+            // Difícil
+            0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+            0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+            // Experto
+            0, 1, 0, 1, 6, 5, 5, 4, 0, 6,
+            1, 1, 7, 1, 0, 2, 0, 6, 2, 6,
+            2, 0, 4, 0, 0, 5, 4, 4, 0, 2,
+            // Imposible
+            22, 137, 30, 4, 23, 35, 67, 56, 25, 18,
+            135, 55, 206, 37, 20, 26, 125, 38, 48, 40,
+            62, 0, 8, 60, 23, 122, 12, 44, 71, 92,
         };
 
         internal static MurdokuPuzzle TryGenerate(Difficulty level, int variation, int attempt)
         {
-            var rng = new MurdokuRng((uint)(1 + (int)level + variation * 6 + attempt * 60));
-            var sc = MurdokuScenario.All[variation];
+            // Cada ronda repite escenarios con otra semilla; la primera conserva sus casos de siempre.
+            int scenario = variation % MurdokuScenario.All.Length, round = variation / MurdokuScenario.All.Length;
+            var rng = new MurdokuRng((uint)(1 + (int)level + scenario * 6 + attempt * 60 + round * 1000003));
+            var sc = MurdokuScenario.All[scenario];
             int n = SizeFor(level);
             var p = new MurdokuPuzzle { Level = level, Variation = variation, Scenario = sc, Size = n };
 

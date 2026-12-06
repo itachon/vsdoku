@@ -49,6 +49,39 @@ namespace VSDoku
             }
         }
 
+        static Sprite tile;
+        /// <summary>Baldosa con volumen: se tiñe con el color de la casilla (brillo arriba, canto abajo).</summary>
+        public static Sprite TileSprite
+        {
+            get
+            {
+                if (tile) return tile;
+                const int S = 128; const float R = 24f, Lip = 9f;
+                var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                for (int y = 0; y < S; y++)
+                    for (int x = 0; x < S; x++)
+                    {
+                        float alpha = Mathf.Clamp01(0.5f - RoundedDistance(x + 0.5f, y + 0.5f, 0, 0, S, S, R));
+                        // la cara superior deja ver abajo el canto, más oscuro
+                        float face = Mathf.Clamp01(0.5f - RoundedDistance(x + 0.5f, y + 0.5f, 0, Lip, S, S, R));
+                        float shine = Mathf.Clamp01(0.5f - RoundedDistance(x + 0.5f, y + 0.5f, 10, S - 30, S - 10, S - 8, 11));
+                        float light = Mathf.Lerp(0.74f, Mathf.Lerp(0.91f, 0.98f, y / (float)S), face);
+                        light = Mathf.Lerp(light, 1f, shine * 0.9f);
+                        tex.SetPixel(x, y, new Color(light, light, light, alpha));
+                    }
+                tex.Apply();
+                tile = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100f);
+                return tile;
+            }
+        }
+
+        // Distancia con signo (negativa dentro) a un rectángulo de esquinas redondeadas.
+        static float RoundedDistance(float x, float y, float left, float bottom, float right, float top, float radius)
+        {
+            float cx = Mathf.Clamp(x, left + radius, right - radius), cy = Mathf.Clamp(y, bottom + radius, top - radius);
+            return Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - radius;
+        }
+
         public static void Round(Image img, float radius)
         {
             img.sprite = RoundedSprite;

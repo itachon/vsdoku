@@ -20,6 +20,8 @@ public class MeowdokuTests
             for (int z = 0; z < n; z++) Assert.IsTrue(p.Connected(z), "zona partida");
 
             Assert.IsTrue(p.Balanced(MeowdokuPuzzle.MaxSingles(d)), "zonas descompensadas");
+            for (int z = 0; z < n; z++)
+                Assert.GreaterOrEqual(p.RegionSize(z), MeowdokuPuzzle.MinRegion(d), "zona demasiado pequeña");
 
             var found = p.Solve(2);
             Assert.AreEqual(1, found.Count);
@@ -40,8 +42,8 @@ public class MeowdokuTests
 
     [Test] public void IconsExist()
     {
-        Assert.IsNotNull(UnityEngine.Resources.Load<UnityEngine.Sprite>("Meowdoku/gato"));
-        Assert.IsNotNull(UnityEngine.Resources.Load<UnityEngine.Sprite>("Meowdoku/corazon"));
+        foreach (var name in new[] { "gato", "gato_feliz", "gato_triste", "corazon", "equis", "equis_error" })
+            Assert.IsNotNull(UnityEngine.Resources.Load<UnityEngine.Sprite>("Meowdoku/" + name), name);
         Assert.IsNotNull(UiKit.Icon("meowdoku"));
     }
 }
