@@ -37,6 +37,8 @@ namespace VSDoku
         public static event Action Changed;
         /// <summary>Mensaje para el jugador (compra hecha, cancelada, error).</summary>
         public static event Action<string> Message;
+        /// <summary>Se acaba de entregar una compra: hay que subirla a la nube.</summary>
+        public static event Action Purchased;
 
         public static bool NoAds => PlayerPrefs.GetInt(NoAdsKey, 0) == 1;
         public static bool Ready => store != null && productsLoaded;
@@ -133,6 +135,7 @@ namespace VSDoku
                 else if (!AlreadyGranted(tx)) Gems.Add(it.Gems * Mathf.Max(1, cartItem.Quantity));
             }
             MarkGranted(tx);
+            Purchased?.Invoke();
             store.ConfirmPurchase(order);
         }
 

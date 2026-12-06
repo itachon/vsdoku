@@ -188,7 +188,8 @@ namespace VSDoku
             Gems.Changed += RefreshGems;
             Store.Changed += RefreshGems;
             Store.Message += OnStoreMessage;
-            ShowMenu();       // el login es opcional: se juega sin cuenta
+            Store.Purchased += PushPurchase;
+            ShowMenu();      // el login es opcional: se juega sin cuenta
             RestoreSession(); // si había sesión guardada, se recupera en segundo plano
         }
 
@@ -199,6 +200,7 @@ namespace VSDoku
             Gems.Changed -= RefreshGems;
             Store.Changed -= RefreshGems;
             Store.Message -= OnStoreMessage;
+            Store.Purchased -= PushPurchase;
         }
 
         void OnStoreMessage(string text) { if (this != null) ShowNotice(text); }
@@ -283,8 +285,10 @@ namespace VSDoku
             Themes.Reload();
             // El login se hace desde el perfil o desde «Amigos»: no sacar al usuario de ahí.
             bool onProfile = profileScreen.activeSelf || friendsScreen.activeSelf;
+            bool onShop = shopScreen.activeSelf; // ni de la tienda, si inició sesión para comprar
             RebuildUI();
             if (onProfile) ShowProfile();
+            else if (onShop) ShowShop();
             if (toast != null && themesUnlockedShown) ShowNotice(toast);
         }
 
@@ -1071,7 +1075,7 @@ namespace VSDoku
                 var item = it;
                 bool ads = it.Id == Store.RemoveAdsId;
                 Image fill;
-                var row = BorderedButton(list, UiKit.Border, ColCard, 1 * U, 16 * U, () => Store.Buy(item), out fill);
+                var row = BorderedButton(list, UiKit.Border, ColCard, 1 * U, 16 * U, () => BuyFromShop(item), out fill);
                 Fixed(row.gameObject, 52 * U);
                 if (ads)
                 {
@@ -1093,6 +1097,9 @@ namespace VSDoku
         }
 
         // Diálogo «¿Desbloquear este juego por N gemas?»; si no alcanzan, lleva a la tienda.
+        // El mismo cuadro pide iniciar sesión antes de comprar.
+        Action dialogAction;
+
         void BuildUnlockDialog()
         {
             var overlay = NewImage("UnlockOverlay", safeRoot, new Color(ColInk.r, ColInk.g, ColInk.b, 0.45f));
@@ -1108,7 +1115,7 @@ namespace VSDoku
             unlockInfo = NewText(card.transform, "", 40, ColMuted, TextAnchor.MiddleCenter);
             Set(unlockInfo.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -160), new Vector2(800, 130));
 
-            var action = NewButton(card.transform, "", ColAccent, Color.white, 46, ConfirmUnlock);
+            var action = NewButton(card.transform, "", ColAccent, Color.white, 46, () => dialogAction?.Invoke());
             Set((RectTransform)action.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 160), new Vector2(760, 120));
             unlockActionLabel = action.GetComponentInChildren<Text>();
 
@@ -1126,6 +1133,17 @@ namespace VSDoku
             unlockTitle.text = "Desbloquear " + GameVariants.All[index].Name;
             unlockInfo.text = "Cuesta " + price + " gemas\nTienes " + have;
             unlockActionLabel.text = have >= price ? "Desbloquear" : "Conseguir gemas";
+            dialogAction = ConfirmUnlock;
+            unlockOverlay.transform.SetAsLastSibling();
+            unlockOverlay.SetActive(true);
+        }
+
+        void ShowSignInToBuy()
+        {
+            unlockTitle.text = "Inicia sesión para comprar";
+            unlockInfo.text = "Así tu compra queda guardada\nen tu cuenta y no se pierde";
+            unlockActionLabel.text = "Iniciar sesión";
+            dialogAction = () => { unlockOverlay.SetActive(false); StartSignIn(); };
             unlockOverlay.transform.SetAsLastSibling();
             unlockOverlay.SetActive(true);
         }

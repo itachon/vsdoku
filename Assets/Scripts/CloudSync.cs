@@ -48,6 +48,12 @@ namespace VSDoku
 
         public static string Owner => PlayerPrefs.GetString(OwnerKey, "");
 
+        /// <summary>
+        /// Los datos del dispositivo ya están unidos a la cuenta con sesión iniciada: desde aquí, lo que se
+        /// gane en el dispositivo se suma al saldo de la nube en vez de competir con él.
+        /// </summary>
+        public static bool Linked => Account.IsSignedIn && Owner == AuthenticationService.Instance.PlayerId;
+
         /// <summary>Hay algo en el dispositivo que la nube todavía no tiene.</summary>
         public static bool NeedsPush
             => !Paused && Account.IsSignedIn && (Owner != AuthenticationService.Instance.PlayerId
@@ -59,6 +65,14 @@ namespace VSDoku
             if (Paused) return Task.CompletedTask;
             if (!running.IsCompleted) return running;
             return running = Run();
+        }
+
+        /// <summary>Sube lo que hay ahora, aunque haya una sincronización empezada antes del último cambio.</summary>
+        public static async Task PushAsync()
+        {
+            try { await running; }
+            catch (Exception) { } // ese error ya lo recibió quien la pidió
+            await SyncAsync();
         }
 
         static async Task Run()

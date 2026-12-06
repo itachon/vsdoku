@@ -56,6 +56,8 @@ Cada partida ganada da experiencia (Muy fácil 20, Fácil 40 … Imposible 120; 
 
 Con la sesión iniciada, los datos del jugador (gemas, desbloqueos, nivel y experiencia, tiempos y récords, partidas a medias, ajustes y perfil) se guardan en el espacio privado de Unity Cloud Save: al iniciar sesión, al salir o volver a la app, cada 20 s si hay cambios y antes de cerrar sesión. Sin sesión quedan en el dispositivo y se suben al iniciarla. Un dato nuevo del jugador debe añadirse a `CloudData.Keys`.
 
+Las compras con dinero piden sesión iniciada y los datos ya unidos a la cuenta; la compra se sube en cuanto se entrega.
+
 ## Scripts
 
 | Archivo | Contenido |
