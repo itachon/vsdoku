@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+  @font-face { font-family: "Display"; src: url("assets/fonts/SpaceGrotesk-Bold.ttf"); }
+  @font-face { font-family: "Body"; src: url("assets/fonts/Inter-SemiBold.ttf"); }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #10231C; }
+  #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: #10231C; }
+  .scene { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #tree path { fill: none; stroke: #5FD39A; stroke-width: 17; stroke-linecap: round; }
+  #tree path.trunk { fill: #E9F6EF; stroke: none; }
+  #tree circle { fill: #5FD39A; }
+  #company { margin-top: 56px; font: 124px "Display"; color: #F4FBF7; letter-spacing: -0.02em; }
+  #presents { margin-top: 20px; font: 40px "Body"; color: #8FB8A6; letter-spacing: 0.42em; text-indent: 0.42em; }
+  #wipe { position: absolute; left: 540px; top: 960px; width: 100px; height: 100px; margin: -50px; border-radius: 50%; background: #F7F7FB; }
+  #board { display: grid; grid-template-columns: repeat(9, 90px); grid-auto-rows: 90px; border: 7px solid #1B1F3B; border-radius: 22px; overflow: hidden; background: #fff; box-shadow: 0 34px 80px rgba(67, 56, 202, 0.22); }
+  .cell { border-right: 2px solid #C7CCE8; border-bottom: 2px solid #C7CCE8; display: flex; align-items: center; justify-content: center; font: 52px "Display"; color: #1B1F3B; }
+  .cell.br { border-right: 6px solid #1B1F3B; }
+  .cell.bb { border-bottom: 6px solid #1B1F3B; }
+  .cell.mid { background: #EEF0FF; }
+  .digit { display: inline-block; }
+  .digit.alt { color: #4F46E5; }
+  #game { margin-top: 90px; font: 156px "Display"; color: #1B1F3B; letter-spacing: -0.035em; }
+  #line { margin-top: 18px; width: 300px; height: 16px; border-radius: 8px; background: #4F46E5; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="5.5" data-width="1080" data-height="1920">
+  <div id="brand-scene" class="clip" data-start="0" data-duration="2.7" data-track-index="0">
+    <div class="scene" id="brand">
+      <svg id="tree" viewBox="0 0 400 440" width="520" height="572"><path class="trunk" d="M186 430 L194 92 L206 92 L214 430 Z"/><g class="tier"><path d="M200 300 C 132.5 322, 72.5 308, 50 254"/><circle cx="50" cy="254" r="19"/><path d="M200 300 C 267.5 322, 327.5 308, 350 254"/><circle cx="350" cy="254" r="19"/></g><g class="tier"><path d="M200 240 C 122.6 262, 53.80000000000001 248, 28 194"/><circle cx="28" cy="194" r="19"/><path d="M200 240 C 277.4 262, 346.2 248, 372 194"/><circle cx="372" cy="194" r="19"/></g><g class="tier"><path d="M200 182 C 132.5 204, 72.5 190, 50 136"/><circle cx="50" cy="136" r="19"/><path d="M200 182 C 267.5 204, 327.5 190, 350 136"/><circle cx="350" cy="136" r="19"/></g><g class="tier"><path d="M200 132 C 149.6 154, 104.8 140, 88 86"/><circle cx="88" cy="86" r="19"/><path d="M200 132 C 250.4 154, 295.2 140, 312 86"/><circle cx="312" cy="86" r="19"/></g><g class="tier"><path d="M200 96 C 171.2 118, 145.6 104, 136 50"/><circle cx="136" cy="50" r="19"/><path d="M200 96 C 228.8 118, 254.4 104, 264 50"/><circle cx="264" cy="50" r="19"/></g><circle class="top" cx="200" cy="76" r="24"/></svg>
+      <div id="company">araucadev</div>
+      <div id="presents">PRESENTA</div>
+    </div>
+  </div>
+  <div id="game-scene" class="clip" data-start="2.2" data-duration="3.3" data-track-index="1">
+    <div id="wipe"></div>
+    <div class="scene">
+      <div id="board"><div class="cell"><span class="digit alt">1</span></div><div class="cell"></div><div class="cell br"></div><div class="cell"><span class="digit">4</span></div><div class="cell"><span class="digit alt">5</span></div><div class="cell br"></div><div class="cell"></div><div class="cell"></div><div class="cell"><span class="digit alt">9</span></div><div class="cell"></div><div class="cell"></div><div class="cell br"><span class="digit">6</span></div><div class="cell"><span class="digit alt">7</span></div><div class="cell"><span class="digit">8</span></div><div class="cell br"><span class="digit">9</span></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell bb"><span class="digit">7</span></div><div class="cell bb"><span class="digit">8</span></div><div class="cell br bb"><span class="digit alt">9</span></div><div class="cell bb"><span class="digit">1</span></div><div class="cell bb"><span class="digit">2</span></div><div class="cell br bb"><span class="digit">3</span></div><div class="cell bb"><span class="digit alt">4</span></div><div class="cell bb"><span class="digit">5</span></div><div class="cell bb"><span class="digit">6</span></div><div class="cell"></div><div class="cell"></div><div class="cell br"></div><div class="cell mid"><span class="digit">5</span></div><div class="cell mid"><span class="digit">6</span></div><div class="cell br mid"><span class="digit alt">7</span></div><div class="cell"><span class="digit">8</span></div><div class="cell"></div><div class="cell"></div><div class="cell"><span class="digit alt">5</span></div><div class="cell"></div><div class="cell br"></div><div class="cell mid"></div><div class="cell mid"><span class="digit alt">9</span></div><div class="cell br mid"><span class="digit">1</span></div><div class="cell"></div><div class="cell"></div><div class="cell"><span class="digit alt">4</span></div><div class="cell bb"></div><div class="cell bb"><span class="digit">9</span></div><div class="cell br bb"></div><div class="cell bb mid"></div><div class="cell bb mid"><span class="digit">3</span></div><div class="cell br bb mid"></div><div class="cell bb"></div><div class="cell bb"><span class="digit alt">6</span></div><div class="cell bb"></div><div class="cell"><span class="digit">3</span></div><div class="cell"></div><div class="cell br"><span class="digit alt">5</span></div><div class="cell"></div><div class="cell"><span class="digit">7</span></div><div class="cell br"></div><div class="cell"><span class="digit alt">9</span></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell br"><span class="digit">8</span></div><div class="cell"></div><div class="cell"><span class="digit">1</span></div><div class="cell br"></div><div class="cell"><span class="digit">3</span></div><div class="cell"></div><div class="cell"><span class="digit">5</span></div><div class="cell"></div><div class="cell"><span class="digit">1</span></div><div class="cell br"></div><div class="cell"></div><div class="cell"><span class="digit alt">4</span></div><div class="cell br"></div><div class="cell"></div><div class="cell"><span class="digit">7</span></div><div class="cell"></div></div>
+      <div id="game">versudoku</div>
+      <div id="line"></div>
+    </div>
+  </div>
+  <audio id="chime" src="assets/chime.wav" data-start="0" data-duration="5.5" data-track-index="2"></audio>
+</div>
+<script>
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo("#tree .trunk", { scaleY: 0, svgOrigin: "200 430" }, { scaleY: 1, duration: 0.5, ease: "power2.out" }, 0.1);
+  tl.fromTo("#tree .tier", { scale: 0, svgOrigin: (i) => "200 " + [300, 240, 182, 132, 96][i] }, { scale: 1, duration: 0.45, stagger: 0.09, ease: "back.out(1.6)" }, 0.3);
+  tl.fromTo("#tree .top", { scale: 0, svgOrigin: "200 76" }, { scale: 1, duration: 0.3, ease: "back.out(2)" }, 0.8);
+  tl.fromTo("#company", { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.65);
+  tl.fromTo("#presents", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 1.15);
+  tl.to("#brand", { opacity: 0, scale: 0.92, duration: 0.35, ease: "power2.in" }, 2.05);
+  tl.fromTo("#wipe", { scale: 0 }, { scale: 24, duration: 0.5, ease: "power2.in" }, 2.2);
+  tl.fromTo("#board", { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.4)" }, 2.65);
+  tl.fromTo(".digit", { opacity: 0, scale: 0 }, { opacity: 1, scale: 1, duration: 0.25, stagger: { amount: 0.85, from: "start" }, ease: "back.out(2.5)" }, 2.9);
+  tl.fromTo("#game", { opacity: 0, y: 70 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 3.8);
+  tl.fromTo("#line", { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power3.out" }, 4.1);
+  window.__timelines = window.__timelines || {};
+  window.__timelines["main"] = tl;
+  tl.seek(0);
+</script>
+</body>
+</html>

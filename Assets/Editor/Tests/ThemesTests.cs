@@ -12,10 +12,12 @@ public class ThemesTests
     {
         had = PlayerPrefs.HasKey(Themes.PrefKey);
         saved = PlayerPrefs.GetString(Themes.PrefKey, "");
+        Themes.SignedIn = () => true; // por defecto, con cuenta (temas desbloqueados)
     }
 
     [TearDown] public void TearDown()
     {
+        Themes.SignedIn = () => Account.IsSignedIn;
         if (had) PlayerPrefs.SetString(Themes.PrefKey, saved);
         else PlayerPrefs.DeleteKey(Themes.PrefKey);
         Themes.Reload();
@@ -55,6 +57,26 @@ public class ThemesTests
         => CollectionAssert.AreEqual(new[] { "clasico", "halloween", "playa", "parque" }, Themes.All.Select(t => t.Id).ToArray());
 
     [Test] public void HalloweenSelectable() => Assert.IsTrue(Themes.Set("halloween"));
+
+    [Test] public void GuestOnlyHasClassic()
+    {
+        Themes.SignedIn = () => false;
+        Assert.IsFalse(Themes.Set("halloween"));
+        Assert.IsTrue(Themes.Set("clasico"));
+        Assert.IsFalse(Themes.IsUnlocked(Themes.All[1]));
+        Assert.IsTrue(Themes.IsUnlocked(Themes.All[0]));
+    }
+
+    [Test] public void SavedHalloweenFallsBackToClassicForGuest()
+    {
+        PlayerPrefs.SetString(Themes.PrefKey, "halloween");
+        Themes.SignedIn = () => false;
+        Themes.Reload();
+        Assert.AreEqual("clasico", Themes.Current.Id);
+        Themes.SignedIn = () => true; // al iniciar sesión se recupera
+        Themes.Reload();
+        Assert.AreEqual("halloween", Themes.Current.Id);
+    }
 
     [Test] public void HalloweenFontHasDigitsAndLetters()
     {

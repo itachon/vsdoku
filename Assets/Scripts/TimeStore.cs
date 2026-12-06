@@ -17,17 +17,26 @@ namespace VSDoku
         public List<TimeRecord> items = new List<TimeRecord>();
     }
 
-    /// <summary>Guarda los tiempos de partida por nivel de dificultad (PlayerPrefs, JSON).</summary>
+    /// <summary>Guarda los tiempos de las partidas terminadas por juego y nivel (PlayerPrefs, JSON).</summary>
     public static class TimeStore
     {
         const int MaxPerLevel = 100;
 
-        static string Key(Difficulty d) { return "times_" + (int)d; }
+        public const string Classic = "clasico";
+
+        /// <summary>Juegos con tiempos, con el id de <see cref="GameVariants"/>.</summary>
+        public static readonly string[] Games = { Classic, "murdoku", "meowdoku", "kakuro", "kenken" };
+
+        // El clásico conserva su clave original: los tiempos ya guardados siguen valiendo.
+        internal static string Key(string game, Difficulty d)
+            => game == Classic ? "times_" + (int)d : "times_" + game + "_" + (int)d;
 
         // Devuelve la lista ordenada de menor a mayor tiempo.
-        public static List<TimeRecord> Load(Difficulty d)
+        public static List<TimeRecord> Load(Difficulty d) => Load(Classic, d);
+
+        public static List<TimeRecord> Load(string game, Difficulty d)
         {
-            string json = PlayerPrefs.GetString(Key(d), "");
+            string json = PlayerPrefs.GetString(Key(game, d), "");
             if (string.IsNullOrEmpty(json)) return new List<TimeRecord>();
             try
             {
@@ -43,21 +52,23 @@ namespace VSDoku
         }
 
         // Guarda un tiempo y devuelve true si es el mejor del nivel.
-        public static bool Add(Difficulty d, float seconds)
+        public static bool Add(Difficulty d, float seconds) => Add(Classic, d, seconds);
+
+        public static bool Add(string game, Difficulty d, float seconds)
         {
-            var items = Load(d);
+            var items = Load(game, d);
             bool isBest = items.Count == 0 || seconds < items[0].seconds;
             items.Add(new TimeRecord { seconds = seconds, dateTicks = DateTime.Now.Ticks });
             items.Sort((a, b) => a.seconds.CompareTo(b.seconds));
             if (items.Count > MaxPerLevel) items.RemoveRange(MaxPerLevel, items.Count - MaxPerLevel);
-            PlayerPrefs.SetString(Key(d), JsonUtility.ToJson(new TimeList { items = items }));
+            PlayerPrefs.SetString(Key(game, d), JsonUtility.ToJson(new TimeList { items = items }));
             PlayerPrefs.Save();
             return isBest;
         }
 
         public static void Clear(Difficulty d)
         {
-            PlayerPrefs.DeleteKey(Key(d));
+            PlayerPrefs.DeleteKey(Key(Classic, d));
             PlayerPrefs.Save();
         }
 
